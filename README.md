@@ -15,9 +15,9 @@ scores. It adds no parameters, no training and no extra encodings.
 
 | Path | What it is |
 |---|---|
-| `paper_ivc_main.tex` / `paper_ivc_main.pdf` | Main paper (Elsevier `elsarticle`, single-column preprint), 21 pp. with references; 4 tables, 4 figures; ~4.5k words of main text (within the IVC 4500-7500 word limit). |
+| `paper_ivc_main.tex` / `paper_ivc_main.pdf` | Main paper (Elsevier `elsarticle`, single-column preprint), 24 pp. with references; 4 tables, 10 figures (framework, two module diagrams, six experiment figures); ~4.5k words of main text (within the IVC 4500-7500 word limit). |
 | `paper_ivc_supp.tex` / `paper_ivc_supp.pdf` | Supplementary material - the 12-page appendix moved out of the main paper: implementation details, dataset/protocol details, full hyperparameter grids, additional results, MS-COCO replication, ablations, error analysis and qualitative examples, reproducibility checklist, extended limitations, and the leakage audit for the text-to-image direction. Section labels A-J, tables S.1-S.11. |
-| `figures/` | Main-paper figures (`fig1_framework_sci.png` (Fig. 1 as compiled in the paper, 3840x2160, drawn with the jens-sci-figure / xsimple pipeline), `fig1_framework.pdf` (vector fallback) and `fig1_framework.png`; `fig2_main_bars.pdf`, `fig3_val_heatmap.pdf`, `fig4_test_beta.pdf`) and appendix figures (`app_*.pdf`, `xsimple/p14_module_*.png`). |
+| `figures/` | Main-paper figures (all vector PDF, drawn with matplotlib in a flat style): `fig1_framework_flat.pdf` (Fig. 1), `fig2_module_csls.pdf` and `fig3_module_consensus.pdf` (module diagrams, Figs. 2-3), `fig4_main_bars.pdf`, `fig5_gain_summary.pdf`, `fig6_shortlist.pdf`, `fig7_val_heatmap.pdf`, `fig8_test_beta.pdf`, `fig9_error_decomp.pdf`, `fig10_t2i.pdf`; and appendix figures (`app_*.pdf`). |
 | `code/` | The exact P14 scripts used to produce every number in the paper and appendix (see `code/README.md`). |
 | `results/` | JSON result files behind the tables and in-text numbers. |
 | `highlights.txt` | The five IVC highlights. |
