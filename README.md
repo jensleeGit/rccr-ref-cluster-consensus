@@ -17,7 +17,7 @@ scores. It adds no parameters, no training and no extra encodings.
 |---|---|
 | `paper_ivc_main.tex` / `paper_ivc_main.pdf` | Main paper (Elsevier `elsarticle`, single-column preprint), 21 pp. with references; 4 tables, 4 figures; ~4.5k words of main text (within the IVC 4500-7500 word limit). |
 | `paper_ivc_supp.tex` / `paper_ivc_supp.pdf` | Supplementary material - the 12-page appendix moved out of the main paper: implementation details, dataset/protocol details, full hyperparameter grids, additional results, MS-COCO replication, ablations, error analysis and qualitative examples, reproducibility checklist, extended limitations, and the leakage audit for the text-to-image direction. Section labels A-J, tables S.1-S.11. |
-| `figures/` | Main-paper figures (`fig1_framework.png`, `fig2_main_bars.pdf`, `fig3_val_heatmap.pdf`, `fig4_test_beta.pdf`) and appendix figures (`app_*.pdf`, `xsimple/p14_module_*.png`). |
+| `figures/` | Main-paper figures (`fig1_framework.pdf`, vector source for Fig. 1 with a `.png` raster copy; `fig2_main_bars.pdf`, `fig3_val_heatmap.pdf`, `fig4_test_beta.pdf`) and appendix figures (`app_*.pdf`, `xsimple/p14_module_*.png`). |
 | `code/` | The exact P14 scripts used to produce every number in the paper and appendix (see `code/README.md`). |
 | `results/` | JSON result files behind the tables and in-text numbers. |
 | `highlights.txt` | The five IVC highlights. |
