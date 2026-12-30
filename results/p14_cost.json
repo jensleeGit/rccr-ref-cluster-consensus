@@ -1,0 +1,8 @@
+{
+ "rccr_scoring_sec_cpu": 0.379,
+ "csls_scoring_sec_cpu": 0.055,
+ "clip_b32_test_extract_sec": 106.3,
+ "clip_b32_val_extract_sec": 213.7,
+ "clip_l14_test_extract_sec": 27.8,
+ "clip_l14_val_extract_sec": 30.1
+}

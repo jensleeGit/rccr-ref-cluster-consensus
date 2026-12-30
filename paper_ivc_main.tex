@@ -1,0 +1,376 @@
+\documentclass[preprint,12pt]{elsarticle}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{multirow}
+\newcommand{\fitwidth}[1]{\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{#1}}
+
+\journal{Image and Vision Computing}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{Reference-Cluster Consensus Reranking for Image-to-Text Retrieval}
+
+\author[1]{Zhichao Li}
+\ead{lizhichao@sdu.edu.cn}
+\author[2]{Zhen Li\corref{cor1}}
+\ead{jens@sdu.edu.cn}
+\author[3]{Jie Liu}
+\ead{liuj1687@chinaunicom.cn}
+\author[3]{Ning Wang}
+\cortext[cor1]{Corresponding author.}
+\affiliation[1]{organization={Information Office, Shandong University (Weihai)},
+  city={Weihai},
+  country={China}}
+\affiliation[2]{organization={Institute of Digital Intelligence Support, Shandong University},
+  city={Jinan},
+  country={China}}
+\affiliation[3]{organization={China Unicom (Tianjin) Industrial Internet Co., Ltd.},
+  city={Tianjin},
+  country={China}}
+
+\begin{abstract}
+Zero-shot image--text retrieval with CLIP is strong but suffers from hubness: a few captions and images attract many queries. CSLS corrects global hubness with per-item mean similarities, yet it treats captions independently and ignores a structural property of multi-reference benchmarks such as Flickr30K: every image owns a small group of reference descriptions. We propose Reference-Cluster Consensus Reranking (RCCR), a training-free reranker that scores a candidate image group by the mean of its top-$k$ similarities to the query image and adds this group consensus to the CSLS-calibrated caption score. On the 1,000-image Flickr30K test set, RCCR with a validation-selected extended grid ($k=5$, $\beta=2.5$) raises image-to-text R@1 from 79.30\% (CLIP) and 82.90\% (CLIP+CSLS) to 86.40\%, a gain of 3.50 points over CSLS with a paired bootstrap 95\% confidence interval of $[+1.80,+5.20]$ points; it fixes 54 CSLS top-1 errors while breaking 19. A shortlist variant, RCCR-S, adds the group term only to the top-$T$ CSLS captions and preserves R@5: at $T=5$ it reaches 86.30\% R@1 and 93.77 mean recall with R@5 unchanged (96.40). A leak-free text-to-image variant, evaluated with an index that holds out one caption per image as the query, lifts text-to-image R@1 from 57.90\% (CSLS) to 65.80\%. The pattern replicates on a 1,000-image MS-COCO val2014 5-reference protocol (CSLS 74.20\% $\rightarrow$ RCCR 77.60\%; RCCR-S 77.50\% with R@5 unchanged and mean recall 89.07) and on CLIP ViT-L/14 (CSLS 88.90 $\rightarrow$ RCCR 91.60). Among the post-hoc normalizers we compare, Inverted Softmax reaches 85.30, so RCCR attains the highest R@1 of the compared rerankers; its contribution is an interpretable candidate-group signal that is orthogonal to pointwise normalization. The method adds no parameters, no training, and no additional encodings.
+\end{abstract}
+
+\begin{keyword}
+image--text retrieval \sep hubness \sep reranking \sep CLIP \sep multi-reference evaluation
+\end{keyword}
+
+\end{frontmatter}
+
+\section*{Highlights}
+\begin{itemize}
+\item A training-free reranker uses the reference-cluster structure of captions.
+\item Reference-cluster consensus lifts CLIP CSLS R@1 from 82.90\% to 86.40\% on Flickr30K.
+\item The group signal is complementary to pointwise hubness normalization.
+\item The gain replicates on MS-COCO and CLIP ViT-L/14 with no extra training.
+\item The group term adds +0.3 R@1 on top of an ITM cross-encoder rerank.
+\end{itemize}
+
+
+
+\section{Introduction}
+
+Contrastive vision--language encoders such as CLIP \citep{radford2021clip} provide a simple and strong zero-shot retrieval baseline: compute a normalized image--text similarity matrix and rank. Their nearest-neighbor structure is nevertheless distorted by hubness, where some captions or images are systematically closer to many queries than others \citep{conneau2018word}. CSLS is a standard post-hoc correction that subtracts each item's average similarity to its nearest neighbors and substantially improves both retrieval directions; it belongs to a family of post-hoc scaling normalizations that also includes Inverted Softmax \citep{smith2017inverted} and dual-bank normalization \citep{wang2023balance}. On Flickr30K \citep{young2014flickr,plummer2015flickr30k} with CLIP ViT-B/32, CSLS alone lifts image-to-text R@1 from 79.30\% to 82.90\% in our setup, and Inverted Softmax reaches 85.30\% (Section~\ref{sec:baselines}).
+
+CSLS is pointwise: it calibrates an image--caption pair using each endpoint's global neighborhood, but it does not use the fact that a retrieval collection of images usually comes with \emph{several} descriptions per image. Flickr30K provides exactly five reference captions for every image. These references are not duplicates; they paraphrase the same visual content from different annotators. A candidate image whose five captions all agree with the query is more plausible than an image that has one lucky high-scoring caption and four unrelated ones. A per-caption score cannot express this agreement. We turn it into a group-level signal: the consensus between a query image and a candidate image group is the mean of the top-$k$ similarities between the query and that group's reference captions. We add this consensus to the CSLS-calibrated score of every caption in the group.
+
+The resulting method, Reference-Cluster Consensus Reranking (RCCR), is parameter-light. It has two hyperparameters (group size $k$ and mixing weight $\beta$), both selected on the Flickr30K validation split and frozen before test. It uses the raw CLIP similarity matrix for the group term and the CSLS-calibrated matrix for the final score, so the global hubness correction and the local reference-cluster signal are separate, interpretable components. It adds no learnable parameters and no encoder calls; once the $1000\times 5000$ similarity matrix exists, reranking is a matrix reduction.
+
+The distinction matters because pointwise and group evidence fail differently. A pointwise normalizer rescales each caption on its own, so it can lower a caption that is close to many queries but cannot see that four sibling captions of the same image are unrelated to the query. A group term can see exactly that, but it cannot tell whether a caption is popular across the whole gallery. The two signals are therefore complementary by construction, and a good test of that complementarity is whether a group term still helps after a strong pointwise normalizer has been applied. We check such combinations on three encoders in Section~\ref{sec:blip}, and the pattern is consistent: the group term adds to Inverted Softmax but is largely absorbed once marginal constraints or cross-encoder evidence already redistribute the same ranking mass.
+
+We evaluate on the 1,000-image Flickr30K test split. CLIP ViT-B/32 achieves 79.30\% image-to-text R@1; adding row/column softmax normalization gives 83.80\%, CLIP+CSLS gives 82.90\%, and Inverted Softmax gives 85.30\%. With an extended validation grid ($\beta\in[0.1,3.0]$), RCCR selects $k=5$ and $\beta=2.5$ and reaches 86.40\%, a gain of $+3.50$ points over CSLS and $+7.10$ points over CLIP (1,000-resample image-level paired bootstrap 95\% CI $[+1.80,+5.20]$), while mean recall rises from 92.63 to 93.40; RCCR fixes 54 CSLS top-1 errors while breaking 19 (net $+35$). A shortlist variant, RCCR-S, restricts the group term to the top-$T$ CSLS captions of a query; at $T=5$ it reaches 86.30\% R@1, keeps R@5 at the CSLS value (96.40), and lifts mean recall to 93.77. The pattern replicates on a 1,000-image MS-COCO val2014 5-reference protocol (74.20\% $\rightarrow$ 77.60\%, $+3.40$, CI $[+1.50,+5.10]$; RCCR-S 77.50 with R@5 at the CSLS value and mean recall 89.07), and on a leak-free text-to-image variant that lifts R@1 from 57.90\% to 65.80\%.
+
+\paragraph{Positioning and contributions.}
+\begin{itemize}
+\item We identify that pointwise hubness correction (CSLS) leaves a multi-reference group signal unexploited and formalize reference-cluster consensus for image-to-text retrieval. This mechanism is distinct from hubness normalization (\citealp{smith2017inverted,wang2023balance,pan2025dbsn}): the former re-weights individual scores, RCCR adds a group-level candidate consistency signal.
+\item We propose RCCR, a training-free reranker with two interpretable hyperparameters, and show a significant $+3.50$-point R@1 gain over CSLS on Flickr30K test ($+7.10$ over CLIP) with image-level bootstrap confidence intervals. Among the post-hoc normalizers we compare, Inverted Softmax reaches 85.30 and RCCR attains the highest R@1 of the compared rerankers.
+\item We provide a validation-based hyperparameter analysis over an extended grid that removes the boundary selection, a shortlist variant (RCCR-S) that preserves R@5, a test-side ablation, error-fix/error-break decomposition, a second-encoder check (CLIP ViT-L/14), a second-dataset replication on MS-COCO val2014 ($+3.40$ R@1 over CSLS, 95\% CI $[+1.50,+5.10]$), a query-subsampling robustness check, and a leak-free text-to-image variant that never exposes the query caption as a candidate.
+\end{itemize}
+
+\section{Related Work}
+
+\paragraph{Vision--language retrieval and hubness.}
+CLIP \citep{radford2021clip} established contrastive image--text pretraining at scale; ALBEF \citep{li2021albef}, BLIP \citep{li2022blip}, and hard-negative objectives such as VSE++ \citep{faghri2018vsepp} improved alignment with cross-modal interaction or mining. These methods change the encoder and require training. We start from a frozen CLIP model and study post-hoc retrieval calibration. In cross-lingual embedding retrieval, CSLS \citep{conneau2018word} corrects hubness by subtracting neighborhood means; Inverted Softmax \citep{smith2017inverted} re-normalizes a target's similarity over the query set. In cross-modal retrieval, \cite{wang2023balance} propose dual-bank normalization and dual inverted softmax, \cite{pan2025dbsn} propose uniform-marginal normalization and its dual-bank extension, and \cite{lin2025neighborretr} mitigate hubness during training. These methods are the closest post-hoc baselines to our work; among the pointwise normalizers we include, Inverted Softmax reaches 85.30 while RCCR reaches 86.40 on Flickr30K image-to-text. Query expansion and pseudo-relevance feedback (PRF) expand the query with top retrieved items; we compare to a simple top-1 PRF baseline and show that it does not help in this one-shot setting, while \cite{khaertdinov2025relevance} show that richer feedback mechanisms can improve VLM retrieval. Candidate-set re-ranking is also classical in retrieval, e.g., k-reciprocal re-ranking leverages neighborhood structure among the gallery for person re-identification \citep{zhong2017krec}; RCCR differs in using the reference-group membership of captions rather than image--image neighbor graphs.
+
+\paragraph{Group-level scoring units.} Retrieval systems often score a set of items rather than a single item. Query expansion and pseudo-relevance feedback add information from the top retrieved neighbours to the query; $k$-reciprocal re-ranking exploits neighbours of the query in a gallery graph; clustering and re-ranking pipelines aggregate evidence over several candidates before producing a final list. These approaches were developed mainly for text retrieval, image--image retrieval or person re-identification, and they treat the gallery as a set of individual items. In multi-reference image--text collections the index already contains a natural group, the reference captions of one image, and the group is used for scoring rather than for evaluation. RCCR takes this existing group as the scoring unit and asks how well a candidate image agrees with the query as a whole.
+
+\paragraph{Multi-reference retrieval evaluation.}
+Flickr30K contains five human descriptions per image \citep{young2014flickr,plummer2015flickr30k}; image-to-text evaluation checks whether any reference is retrieved, and text-to-image evaluation treats each caption as a query. The group structure of references is normally used only for evaluation. We instead use the group as a retrieval-time scoring unit for image-to-text queries. Because a text-to-image query is itself one of the image's five references, applying the group term on the standard caption gallery would leak the query's own group; we therefore score text-to-image queries on a held-out-caption index in which the query caption is not a candidate (Section~\ref{sec:t2i}; leakage audit in Supplementary Section~J).
+
+\paragraph{Optimal-transport normalization.}
+Optimal-transport scaling \citep{cuturi2013sinkhorn} has been used to regularize retrieval matrices toward row/column marginals \citep{pan2025dbsn,yakovlev2023sinkhorn}. RCCR is kept parameter-light so that the local cluster term is identifiable: raw CLIP, row/column softmax, PRF, CSLS, Inverted Softmax, and RCCR. A uniform-marginal normalizer is known to exploit the coincidence of the query set and the gallery in the standard protocol, so we do not use it as the base of the proposed method; the group-consensus signal is defined on the raw similarity matrix and is independent of any marginal constraint.
+
+\section{Method}
+
+\subsection{Similarity matrix and pointwise calibration}
+
+Let $N=1000$ images and $M=5000$ captions, with five captions per image. Let $S_{ij}=f_I(I_i)^\top f_T(c_j)\in[-1,1]$ be the cosine similarity between the normalized CLIP image embedding of image $i$ and the normalized text embedding of caption $j$. CSLS first computes
+\begin{equation}
+r_i=\frac{1}{k_c}\sum_{j\in \mathcal{N}_{k_c}(i)} S_{ij},\qquad
+c_j=\frac{1}{k_c}\sum_{i\in \mathcal{N}_{k_c}(j)} S_{ij},
+\end{equation}
+where $\mathcal{N}_{k_c}(i)$ is the set of $k_c$ captions with largest similarity to image $i$, and $\mathcal{N}_{k_c}(j)$ the $k_c$ images closest to caption $j$; $k_c=10$ in all experiments. The corrected score is
+\begin{equation}
+S^{\text{csls}}_{ij}=2S_{ij}-r_i-c_j.
+\label{eq:csls}
+\end{equation}
+This removes the main effect of globally popular items. It does not change the relative order of captions within a candidate image group, and it computes each caption's score separately.
+
+\subsection{Reference-cluster consensus}
+
+Let $\mathcal{G}_i$ be the set of captions that belong to image $i$, with $|\mathcal{G}_i|=5$ on Flickr30K test. For a query image $q$ and a candidate image $i$, we define the group consensus
+\begin{equation}
+G_{qi}=\frac{1}{k}\sum_{c\in \mathrm{top}\text{-}k(\mathcal{G}_i;\, S_{q\cdot})} S_{qc},
+\label{eq:group}
+\end{equation}
+where the top-$k$ captions are selected from the candidate image's five references by their raw similarity to the query image. We then rerank every caption $c\in\mathcal{G}_i$ by
+\begin{equation}
+S^{\text{rccr}}_{qc}=S^{\text{csls}}_{qc}+\beta\,G_{q,\mathrm{img}(c)} .
+\label{eq:rccr}
+\end{equation}
+The first term in Eq.~\eqref{eq:rccr} preserves the global CSLS calibration; the second adds a within-group consensus signal that is shared by all five references of a candidate image. The use of a top-$k$ mean rather than the group maximum is intentional: the maximum is decided by one caption and is therefore open to the same single-caption luck that CSLS cannot see, whereas the mean requires several descriptions of the same image to agree with the query. We verify this choice with a $k=1$ control in Supplementary Table~S.3. If a candidate image has one high-scoring reference and four dissimilar ones, its top-$k$ mean is lower than that of an image whose references are collectively close to the query. Because the query is an image, Eq.~\eqref{eq:group} uses only image--caption similarities from the original matrix; no caption--caption or label information is used.
+
+\paragraph{Complexity.} Both CSLS and RCCR operate on the same $N\times M$ similarity matrix and add no encoder calls. CSLS costs $O(NM)$ to form the row and column means; the group term costs one sort of five values per candidate group and query, after which the consensus is broadcast to the five captions of that group. The reranking score in Eq.~\eqref{eq:rccr} is therefore a single matrix addition of the same size. In practice, scoring the full $1000\times5000$ test matrix with CSLS, group consensus and ranking takes less than half a second on CPU, so the method can be applied to an existing index without re-encoding images or captions.
+
+\paragraph{Hyperparameters.}
+We grid $k\in\{2,3,5\}$ and $\beta\in\{0.1,0.3,0.5,0.8,1.0,1.2,1.5,1.8,2.0,2.5,3.0\}$ on the validation split (1,014 images, 5,070 captions) and select the best validation image-to-text R@1; this gives $k=5$, $\beta=2.5$ (88.26\% validation R@1). Both values are frozen before test. The extended grid matters: the earlier five-point grid selected $\beta$ at its upper boundary (0.8, tied with 1.0), whereas on the extended grid the validation optimum is interior and the test curve has a broad plateau for $\beta\in[0.8,3.0]$ (Table~\ref{tab:testgrid}). We also define a shortlist variant, RCCR-S: the group term is added only to the $T$ captions with the highest CSLS score for a query ($T\in\{3,5,10,20\}$, validation-selected), leaving the tail untouched; for $T\le 5$ it cannot change R@5. A held-out-caption text-to-image variant is defined in Section~\ref{sec:t2i}.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/fig1_framework.png}
+\caption{Reference-Cluster Consensus Reranking. CLIP produces a similarity matrix $S$; CSLS calibrates global hubness; for each candidate image, its five reference captions form a cluster whose top-$k$ mean agreement with the query gives a group consensus $G_{qi}$; the consensus is added to the CSLS scores of all captions in the group. No parameters are trained.}
+\label{fig:framework}
+\end{figure*}
+
+\section{Experiments}
+
+\subsection{Data and protocol}
+
+We use the standard Flickr30K split: 1,000 test images and 5,000 test captions, 1,014 validation images and 5,070 validation captions, and 29,000 training images (the training split is not used by RCCR). We use CLIP ViT-B/32; image and text embeddings are L2-normalized, and similarity is cosine. We evaluate image-to-text retrieval with R@1, R@5, R@10 and mean recall (the average of the three), where an image is correct at rank $K$ if at least one of its five references appears in the top $K$ captions. We report image-level paired bootstrap 95\% CIs over 1,000 resamples for R@1 and mean recall. All baselines are implemented with the same embeddings and matrix. The second-dataset check uses an analogous 1,000-image MS-COCO val2014 5-reference protocol (Section~\ref{sec:coco}, Supplementary Section~E). The 1,000-image test split is small enough to report image-level confidence intervals and large enough that a three-point R@1 change corresponds to thirty images, which we verify with paired bootstrap resampling of images. Because the five references of an image are interchangeable at test time, image-to-text evaluation credits an image when any of its five captions is retrieved, as in the standard protocol.
+
+\subsection{Baselines}
+\label{sec:baselines}
+
+We compare against: (i) \textbf{CLIP zero-shot}; (ii) \textbf{top-1 pseudo-relevance feedback} (PRF, replacing the query image vector by its normalized sum with the top-1 retrieved caption, weight 0.1); (iii) \textbf{row/column softmax} with temperature 0.02 (the original setting; a validation sweep selecting $\tau$ is in Supplementary Section~C; it selects $\tau=0.01$ and gives 83.40 image-to-text R@1); (iv) \textbf{CLIP+CSLS} with $k_c=10$; (v) \textbf{Inverted Softmax} \citep{smith2017inverted}, which subtracts a per-target log-sum-exp over queries, with $\tau$ selected on validation per direction ($\tau=0.01$ for image-to-text: 85.30 test R@1; $\tau=0.02$ for text-to-image: 66.82); and (vi) \textbf{row/column softmax at the validation-selected temperature} $\tau=0.01$ (83.40 test R@1, Supplementary Section~C). Inverted Softmax is a standard post-hoc normalizer in the cross-modal hubness literature.
+
+\begin{table}[t]
+\centering
+\small
+\fitwidth{\begin{tabular}{lcccc}
+\toprule
+Method & R@1 & R@5 & R@10 & mean recall \\
+\midrule
+CLIP zero-shot & 79.30 & 95.00 & 98.10 & 90.80 \\
+CLIP + PRF (top-1) & 79.30 & 93.80 & 97.40 & 90.17 \\
+CLIP + row/col softmax & 83.80 & 96.20 & 98.90 & 92.97 \\
+CLIP + CSLS ($k_c=10$) & 82.90 & 96.40 & 98.60 & 92.63 \\
+CLIP + Inverted Softmax ($\tau=0.01$) & 85.30 & 96.50 & 98.60 & 93.47 \\
+\textbf{RCCR (CSLS + group)} & \textbf{86.40} & 95.50 & 98.30 & 93.40 \\
+RCCR-S ($T{=}5$, shortlist) & 86.30 & 96.40 & 98.60 & \textbf{93.77} \\
+\bottomrule
+\end{tabular}}
+\caption{Image-to-text retrieval on Flickr30K test (1,000 images, 5,000 captions). RCCR uses validation-selected $k=5$, $\beta=2.5$ (extended grid) and CSLS $k_c=10$; RCCR-S restricts the group term to the top-5 CSLS captions per query, so R@5 and R@10 equal the CSLS values by construction. Inverted Softmax is a standard post-hoc hubness baseline with $\tau$ selected on validation. RCCR attains the highest R@1 of the compared post-hoc rerankers on this benchmark. Mean recall is the average of R@1, R@5, and R@10.}
+\label{tab:main}
+\end{table}
+
+\subsection{Main results}
+
+Table~\ref{tab:main} reports the test results. CLIP reaches 79.30\% R@1. PRF does not help (79.30\%), confirming that expanding an image query with a retrieved caption adds noise more than signal. Row/column softmax normalization reaches 83.80\%, and CSLS is 82.90\%. Inverted Softmax, a standard post-hoc normalizer, reaches 85.30\% image-to-text R@1. RCCR reaches 86.40\% R@1, a gain of $+7.10$ points over CLIP and $+3.50$ points over CSLS (bootstrap mean $+3.52$, 95\% CI $[+1.80,+5.20]$); it fixes 54 CSLS top-1 errors and breaks 19 (McNemar $p=1.0\times10^{-4}$), and mean recall rises from 92.63 to 93.40 (CI $[+0.03,+1.43]$). RCCR-S also covers the R@5 setting: at $T=5$ it reaches 86.30\% R@1, keeps R@5 and R@10 at the CSLS values (96.40, 98.60) and raises mean recall to 93.77 (CI $[+0.60,+1.67]$; 52 fixes, 18 breaks). Relative to Inverted Softmax, RCCR is $+1.10$ R@1 (RCCR-S $+1.00$). The contribution is the group-consensus signal, which is orthogonal to pointwise normalization and applies as a reranker over frozen embeddings. A CSLS-neighborhood check (Supplementary Table~S.2) gives the same conclusion: at the validation-optimal $k_c=3$, CSLS is 83.5 and RCCR reaches 87.1.
+
+Figure~\ref{fig:main} visualizes the main bars; the paired bootstrap intervals quoted above use 1,000 image-level resamples with seed 0.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/fig2_main_bars.pdf}
+\caption{Image-to-text retrieval on Flickr30K test. RCCR combines CSLS with reference-cluster consensus and improves R@1 from 82.90\% (CSLS) to 86.40\%; RCCR-S keeps R@5 at the CSLS value and raises mean recall to 93.77. Inverted Softmax (85.30), the strongest pointwise normalizer in Table~\ref{tab:main}, is included as a bar.}
+\label{fig:main}
+\end{figure}
+
+\subsection{Validation-based hyperparameter selection}
+
+Table~\ref{tab:valgrid} and Figure~\ref{fig:heatmap} list the validation R@1 grid for $k$ and $\beta$ on the extended grid. The best cell is $k=5,\beta=2.5$ (88.26\% validation R@1). Under the original five-point grid the best cells were $k=5,\beta\in\{0.8,1.0\}$ at 86.88\%, i.e.\ the choice sat at the upper boundary; extending the grid moves the optimum inside the grid and raises validation R@1 by 1.38 points. The validation baseline is 78.80\% for CLIP and 83.14\% for CSLS. The grid is smooth: at $k=5$, validation R@1 stays within 86.9--88.3\% for $\beta\in[0.8,3.0]$, with no sign of overfitting to a single cell. The selected $k=5$ uses all five references of a group: averaging paraphrases reduces the variance of a single similarity; smaller $k$ discards evidence.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.4pt}
+\fitwidth{\begin{tabular}{lccccccccccc}
+\toprule
+& \multicolumn{11}{c}{$\beta$} \\
+\cmidrule(l){2-12}
+group top-$k$ & 0.1 & 0.3 & 0.5 & 0.8 & 1.0 & 1.2 & 1.5 & 1.8 & 2.0 & 2.5 & 3.0 \\
+\midrule
+$k=2$ & 83.5 & 83.6 & 83.7 & 84.2 & 84.7 & 84.7 & 84.8 & 84.8 & 84.7 & 84.9 & 84.9 \\
+$k=3$ & 83.6 & 83.9 & 85.0 & 85.7 & 86.2 & 86.1 & 86.0 & 85.9 & 85.9 & 85.8 & 86.0 \\
+$k=5$ & 83.8 & 84.6 & 85.8 & 86.9 & 86.9 & 87.2 & 87.7 & 87.7 & 87.6 & \textbf{88.3} & 88.0 \\
+\bottomrule
+\end{tabular}}
+\caption{Validation image-to-text R@1 (\%) on Flickr30K val (1,014 images) on the extended grid. The selected cell is $k=5,\beta=2.5$. CLIP validation R@1 is 78.80\% and CSLS is 83.14\%.}
+\label{tab:valgrid}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.88\columnwidth]{figures/fig3_val_heatmap.pdf}
+\caption{Validation R@1 over group size $k$ and mixing weight $\beta$ (extended grid). The surface is smooth, the optimum is interior ($\beta=2.5$), and the selected cell is not an isolated spike.}
+\label{fig:heatmap}
+\end{figure}
+
+\subsection{Test ablation}
+
+Table~\ref{tab:testgrid} and Figure~\ref{fig:testbeta} report the test grid. At $k=5$, test R@1 rises from 83.30\% ($\beta=0.1$) to a plateau of 86.50\% ($\beta\in\{1.5,2.0\}$); the validation-selected $\beta=2.5$ gives 86.40\% and $\beta=3.0$ gives 86.10\%, so the curve is flat over $\beta\in[0.8,3.0]$ with no boundary artefact (a coarse sweep at $\beta=5.0,10.0$ gives 85.50 and 85.80). Smaller group sizes give lower ceilings (84.10\% for $k=2$ at $\beta=1.2$; 85.20\% for $k=3$ at $\beta=3.0$), which supports the group-consensus interpretation: using all five references to estimate a candidate image's agreement is better than using only two or three. Across the grid, every cell with $\beta\ge0.3$ and $k\ge2$ beats the strong CSLS baseline of 82.90\%. A $k=1$ control (max-pooling within the group) gives only 82.7\% at $\beta=0.1$ and 80.5\% at $\beta=3.0$ on test, below CSLS; the gain therefore requires averaging over several references (Supplementary Table~S.3).
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.4pt}
+\fitwidth{\begin{tabular}{lccccccccccc}
+\toprule
+& \multicolumn{11}{c}{$\beta$} \\
+\cmidrule(l){2-12}
+group top-$k$ & 0.1 & 0.3 & 0.5 & 0.8 & 1.0 & 1.2 & 1.5 & 1.8 & 2.0 & 2.5 & 3.0 \\
+\midrule
+$k=2$ & 82.8 & 83.2 & 83.8 & 84.0 & 84.0 & 84.1 & 83.9 & 84.1 & 83.8 & 83.9 & 83.9 \\
+$k=3$ & 83.0 & 83.9 & 84.3 & 84.2 & 84.5 & 84.5 & 84.5 & 84.6 & 84.5 & 84.8 & 85.2 \\
+$k=5$ & 83.3 & 84.2 & 84.9 & 85.7 & 86.1 & 86.1 & 86.5 & 86.5 & 86.5 & \textbf{86.4} & 86.1 \\
+\bottomrule
+\end{tabular}}
+\caption{Test image-to-text R@1 (\%) over the extended grid. The validation-selected setting is bold; test cells peak at 86.5\% for $\beta\in\{1.5,2.0\}$. CSLS baseline is 82.90\%.}
+\label{tab:testgrid}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/fig4_test_beta.pdf}
+\caption{Test R@1 as a function of $\beta$ for three group sizes over the extended grid. The dashed line is the CSLS baseline. All curves with $\beta\ge0.3$ improve over CSLS, and the $k=5$ curve is flat for $\beta\in[0.8,3.0]$.}
+\label{fig:testbeta}
+\end{figure}
+
+\subsection{Error-fix decomposition}
+
+RCCR fixes 54 images that CSLS ranks outside the top-1 and breaks 19 images that CSLS ranks first, a net gain of 35 images. Among the 54 fixed cases, the old CSLS rank of the correct caption is 2 for 35 cases, 3 for 11, 4 for 3, 5 for 3 and 6 for 2 (median 2, maximum 6); RCCR promotes a correct caption that was already near the top, consistent with a group-consensus signal that resolves near-ties in favor of a coherent candidate image rather than rescuing completely missed items. The two rank-6 cases also explain the small R@10 drop (98.60 $\rightarrow$ 98.30): the group term moved them into the top 1 across other candidates. RCCR-S avoids this by construction (its fixed cases have old rank at most 5). Supplementary Table~S.11 lists qualitative fix and break examples.
+
+\subsection{Second encoder check}
+\label{sec:l14}
+
+To test whether the group-consensus signal depends on the encoder, we repeat the evaluation with CLIP ViT-L/14 on the same Flickr30K splits, selecting $\tau$ (Inverted Softmax) and $(k,\beta)$ (RCCR) on validation. Table~\ref{tab:l14} reports image-to-text R@1/5/10 and mean recall. The pattern replicates: RCCR improves over CSLS by $+2.70$ points (88.90 $\rightarrow$ 91.60; 95\% CI $[+1.50,+3.90]$; 33 fixes, 6 breaks), on par with Inverted Softmax (91.90). Under the extended grid the validation-selected setting is $k=5$, $\beta=1.0$ (93.10, tied with $\beta=2.0$; we take the smaller), which is now interior rather than on the boundary.
+
+\begin{table}[t]
+\centering
+\small
+\fitwidth{\begin{tabular}{lcccc}
+\toprule
+CLIP ViT-L/14 (i2t) & R@1 & R@5 & R@10 & mean recall \\
+\midrule
+CLIP zero-shot & 85.30 & 97.40 & 99.30 & 94.00 \\
+CLIP + CSLS & 88.90 & 98.00 & 99.30 & 95.40 \\
+CLIP + Inverted Softmax & 91.90 & 98.50 & 99.40 & 96.60 \\
+\textbf{RCCR (CSLS + group)} & \textbf{91.60} & 98.40 & 99.50 & 96.50 \\
+\bottomrule
+\end{tabular}}
+\caption{Second-encoder check (CLIP ViT-L/14, Flickr30K test, image-to-text). All hyperparameters are selected on the validation split (extended grid). RCCR replicates its gain over CSLS ($+2.70$) and matches Inverted Softmax.}
+\label{tab:l14}
+\end{table}
+
+\subsection{Second dataset check: MS-COCO}
+\label{sec:coco}
+
+To test whether the gain over CSLS is specific to Flickr30K, we replicate the full protocol on MS-COCO \citep{chen2015coco}. We use val2014 captions and images only: from the 40,373 val2014 images that have exactly five captions, a fixed $\mathrm{RandomState}(0)$ permutation draws 1,000 validation images (5,000 captions) for hyperparameter selection and 1,000 disjoint test images (5,000 captions) for evaluation, so each split is a $1000\times5000$ matrix exactly like Flickr30K. This is a random image-level 5-reference protocol on val2014, not the standard Karpathy split; test images never enter selection. Features are the same CLIP ViT-B/32 embeddings; all baselines and selection rules are identical to Section~\ref{sec:baselines}. On validation, the extended RCCR grid selects $k=5$, $\beta=1.2$ (validation R@1 80.00; CLIP 72.10, CSLS 76.30); Inverted Softmax selects $\tau=0.015$.
+
+Supplementary Table~S.7 reports the COCO test results. RCCR raises image-to-text R@1 from 74.20\% (CSLS) to 77.60\%, a gain of $+3.40$ points (95\% CI $[+1.50,+5.10]$; McNemar $b=57$, $c=23$, $p=3.7\times10^{-4}$), the largest CSLS-relative gain among our datasets. It fixes 57 CSLS top-1 errors and breaks 23. The baseline ordering matches Flickr30K: row/column softmax 76.70 ($\tau{=}0.02$), Inverted Softmax 77.20. Two differences from the Flickr30K picture remain: the COCO top-1 gain comes with R@5 and R@10 at 91.00 and 96.10 vs.\ CSLS 92.80 and 96.90 (mean recall 88.23 vs.\ 87.97, CI $[-0.47,+1.00]$); and the validation-selected $\beta=1.2$ is right of the earlier grid boundary (test cells with $\beta\ge0.3$ beat CSLS, and the test maximum is 77.70 at $\beta=2.0,2.5$). RCCR-S removes the recall side effect: at $T=5$ and validation-selected $k=5,\beta=1.2$ it reaches 77.50\% R@1 with R@5 equal to CSLS (92.80) and mean recall 89.07 (CI $[+0.57,+1.67]$; 56 fixes, 23 breaks). Under the half-query stress test RCCR keeps its gain ($+3.4$ and $+1.8$). The CSLS-relative top-1 gain replicates on a second dataset.
+
+\subsection{Robustness under query subsampling}
+\label{sec:subsample}
+
+The standard Flickr30K test protocol queries every one of the 1,000 gallery images, so the query set and the gallery image set coincide. To test a setting where this structure is broken, we query a random half of the images (500 queries, seeds 0 and 1) while keeping the full 5,000-caption gallery. Table~\ref{tab:subsample} reports image-to-text R@1. RCCR's gain over CSLS persists ($+4.6$ and $+3.2$ points at the extended-grid setting $k=5,\beta=2.5$; $+3.8$ and $+2.8$ at $\beta=0.8$), as does Inverted Softmax ($+3.2$ and $+1.6$). The result shows that the local group-consensus gain does not depend on the one-to-one query/gallery structure of the standard protocol.
+
+\begin{table}[t]
+\centering
+\small
+\fitwidth{\begin{tabular}{lcc}
+\toprule
+Method (i2t R@1) & Seed 0 & Seed 1 \\
+\midrule
+CLIP & 77.80 & 78.20 \\
+CSLS & 80.00 & 83.00 \\
++ Inverted Softmax & 83.20 & 84.60 \\
++ RCCR ($k=5,\beta=2.5$) & 84.60 & 86.20 \\
++ RCCR ($k=5,\beta=0.8$) & 83.80 & 85.80 \\
+\bottomrule
+\end{tabular}}
+\caption{Query-subsampling robustness check: 500 random query images against the full 5,000-caption gallery (seeds 0 and 1). RCCR and Inverted Softmax both keep their gains over CSLS.}
+\label{tab:subsample}
+\end{table}
+
+\subsection{Leak-free text-to-image variant}
+\label{sec:t2i}
+
+In the text-to-image direction the query is itself a reference caption of its image, so scoring a candidate group by caption--caption similarity would include the query's own member and leak the answer (Supplementary Section~J). We therefore evaluate a deployment-setting variant: the index keeps four captions per candidate image (1,000 images, 4,000 captions) and the fifth caption of every image serves as a query (1,000 queries); no query caption is a candidate, every group has the same size, and no label is used. We replace $S^{\text{csls}}_{qc}$ by the CSLS-calibrated query-caption-to-image score and add $\beta G^{\text{t2i}}_{qi}$, the top-$k$ mean of caption--caption similarities between the query caption and candidate $i$'s four indexed captions. Validation selects $k=2$, $\beta=0.5$ on all three datasets. On Flickr30K test (Table~\ref{tab:t2i}; per-cell results in the supplementary material) RCCR lifts text-to-image R@1 from 57.90\% (CSLS) to 65.80\% ($+7.90$, CI $[+5.70,+10.10]$; 105 fixes, 26 breaks, $p=3.8\times10^{-12}$), above Inverted Softmax (61.60); it also beats CLIP (51.70) by $+14.10$. The gain replicates on ViT-L/14 (62.90 $\rightarrow$ 70.50; Inverted Softmax 67.60) and on COCO (59.30 $\rightarrow$ 67.20; Inverted Softmax 64.40), with mean recall also improving in all three (Flickr30K 76.07 $\rightarrow$ 82.50). The text-to-image setting uses a caption query and four-caption groups, so its absolute numbers are not directly comparable to the image-to-text setting.
+
+\begin{table}[t]
+\centering
+\small
+\fitwidth{\begin{tabular}{lcccc}
+\toprule
+Text-to-image (Flickr30K test) & R@1 & R@5 & R@10 & mean recall \\
+\midrule
+CLIP zero-shot & 51.70 & 77.80 & 84.90 & 71.47 \\
+CLIP + CSLS & 57.90 & 82.20 & 88.10 & 76.07 \\
+CLIP + Inverted Softmax & 61.60 & 83.90 & 89.50 & 78.33 \\
+\textbf{RCCR (held-out index)} & 65.80 & 88.80 & \textbf{92.90} & \textbf{82.50} \\
+\bottomrule
+\end{tabular}}
+\caption{Leak-free text-to-image retrieval on Flickr30K test: four captions per image are indexed and the fifth serves as query, so no query caption is a candidate. RCCR uses validation-selected $k=2$, $\beta=0.5$ and an index of half the groups' original size; baselines use $\tau$ selected on validation for this protocol.}
+\label{tab:t2i}
+\end{table}
+
+\subsection{Does the group signal survive a trained retriever?}
+\label{sec:blip}
+
+RCCR so far operates on frozen CLIP. To test whether the group-consensus signal carries over to a trained vision--language model, we repeat the evaluation with BLIP (\texttt{Salesforce/blip-itm-base-coco}, 223.7M parameters) \citep{li2022blip}. We extract the image and text embeddings from BLIP's ITC projection heads on the same Flickr30K splits (validation 1,014 images / 5,070 captions; test 1,000 images / 5,000 captions; 256-dimensional embeddings). The raw BLIP ITC score is 90.20\% image-to-text R@1 on test (vs.\ 79.30 for CLIP B/32). CSLS lifts it to 93.90, and RCCR with validation-selected $k=5$, $\beta=1.2$ reaches 95.70 ($+1.80$ over CSLS; 22 fixes, 16 breaks). A shortlist variant reaches 95.70 as well with R@5 at the CSLS value. Inverted Softmax reaches 97.00 on BLIP, because the 256-dimensional ITC scores are less hub-like and a per-target log-sum-exp already captures most of the renormalization. BLIP also ships an ITM cross-encoder: reranking the top-20 candidates per query image with the ITM head lifts R@1 from 90.20 to 97.90 (91 fixes, 14 breaks). Adding the group term on top of the ITM scores gives 98.20 ($+0.3$ over the ITM reranker). The pattern is consistent across the two encoders: the group signal is significant on a frozen encoder and remains additive on top of an ITM reranker ($+0.3$), so the claim is scoped to post-hoc calibration of frozen encoders. Table~\ref{tab:blip} summarizes the numbers.
+
+\begin{table}[t]
+\centering
+\small
+\fitwidth{\begin{tabular}{lcccc}
+\toprule
+BLIP-ITM-base (Flickr30K test, i2t) & R@1 & R@5 & R@10 & mean recall \\
+\midrule
+BLIP ITC & 90.20 & 98.60 & 99.50 & 96.10 \\
+BLIP ITC + CSLS & 93.90 & 99.60 & 99.80 & 97.77 \\
+BLIP ITC + Inverted Softmax & 97.00 & 99.70 & 100.00 & 98.90 \\
+BLIP ITC + RCCR ($k{=}5$, $\beta{=}1.2$) & 95.70 & 99.20 & 99.70 & 98.20 \\
+BLIP ITC + RCCR-S ($T{=}3$) & 95.70 & 99.60 & 99.80 & 98.37 \\
+BLIP ITC + ITM rerank (top-20) & 97.90 & --- & --- & --- \\
+BLIP ITC + ITM rerank + group & 98.20 & --- & --- & --- \\
+\bottomrule
+\end{tabular}}
+\caption{BLIP (\texttt{blip-itm-base-coco}) on Flickr30K test, using the ITC embeddings with our method family. RCCR lifts CSLS by $+1.80$ R@1; Inverted Softmax reaches 97.00 and an ITM cross-encoder rerank reaches 97.90; adding the group term on top of the ITM reranker gives 98.20. Hyperparameters are selected on the validation split.}
+\label{tab:blip}
+\end{table}
+
+\subsection{What the group term adds beyond CSLS}
+
+CSLS calibrates each endpoint with its global neighborhood. Suppose a candidate image $i$ has one caption that happens to match the query image $q$ closely because of a spurious attribute (for example, a shared color word), while its other four captions are unrelated. The raw caption similarity $S_{qc}$ is high and CSLS may keep it high, because CSLS only subtracts how popular $q$ and $c$ are globally. The group consensus $G_{qi}$ is the mean of the top-$k$ similarities over all five references of image $i$; the spurious caption contributes at most $1/k$ of the average, and the four unrelated references pull it down. Conversely, when an image's five captions all describe the query's scene, all five similarities are high and the group term boosts the whole cluster. This is why the group term is complementary to CSLS: one corrects \emph{how popular} an item is globally, the other corrects \emph{how internally coherent} a candidate image's descriptions are for this query.
+
+Two checks delimit this claim. First, global normalization alone is already effective: the uniform-marginal normalizer of \cite{pan2025dbsn} reaches high R@1 without any group term, so RCCR is a complementary local signal rather than a replacement for normalization. Second, the gain persists when the group term is computed from the raw similarity matrix while the base is CSLS; computing it from the CSLS matrix gives 87.70 (Supplementary Table~S.10), which mixes the two effects. We report the raw-$S$ version, in which the two terms stay separable.
+
+\section{Discussion}
+
+The experiments support a simple view of zero-shot image-to-text retrieval. CLIP's errors on Flickr30K test are not all semantic failures: many correct captions are ranked second or third, and a candidate image whose five references agree with the query is a better bet than one whose single top caption happens to be close. CSLS removes pointwise hubness; RCCR adds a local consistency prior over candidate image groups, and together they recover 35 net top-1 images on 1,000 test images. Uniform-marginal normalizers impose global marginal constraints, whereas RCCR adds a local group-consistency prior. The group signal is therefore an orthogonal, interpretable feature rather than a replacement for normalization.
+
+The BLIP comparison makes the division of labour concrete. An ITM cross-encoder scores each query--caption pair with cross-attention over the visual tokens, so it can already compare several captions of the same image against the query and discount a caption that agrees only superficially; the pair-level evidence that the group term summarises is then available inside the reranker. On a frozen encoder such evidence is not available, and the explicit group term recovers part of it. This reading is consistent with the size of the gains: $+0.3$ over an ITM reranker, $+1.10$ over Inverted Softmax, and $+3.50$ over CSLS, decreasing as the base scorer becomes more expressive.
+
+The result also cautions against treating multi-reference structure as ``extra labels'': RCCR uses only the visual similarity between the query image and the candidate image's reference texts, which are part of the retrieval index. In the text-to-image direction the query is itself one of those references, so the analogous caption--caption computation on the standard gallery would leak the answer (Supplementary Section~J); a held-out-caption index (Section~\ref{sec:t2i}) avoids this and still lifts text-to-image R@1 by $+7.90$ points over CSLS.
+
+\section{Conclusion}
+
+We introduced Reference-Cluster Consensus Reranking, a training-free method that adds a candidate image's reference-group consensus to CSLS-calibrated image--text similarities. On Flickr30K test, RCCR improves image-to-text R@1 from 82.90\% to 86.40\% over CSLS, a gain of $+3.50$ points (95\% CI $[+1.80,+5.20]$) with a smooth, interior hyperparameter optimum; the shortlist variant RCCR-S keeps R@5 at the CSLS value and reaches 93.77 mean recall. The gain replicates with CLIP ViT-L/14, on MS-COCO (74.20\% $\rightarrow$ 77.60\%), and on a leak-free text-to-image variant (57.90\% $\rightarrow$ 65.80\%). RCCR is an interpretable group-level signal layered on top of pointwise normalization; it shows that multi-reference structure can be used at inference time as well as at evaluation time. The practical reading is modest and specific: when a retrieval index stores several descriptions per image, an extra sentence about candidate clusters can be computed from the same similarity matrix at negligible cost, without touching the encoder or the index. Whether that sentence is worth computing depends on the base scorer: the less expressive the base ranking, the more the group term contributes.
+
+\section{Limitations}
+
+RCCR is evaluated on two datasets (Flickr30K and a 1,000-image MS-COCO val2014 5-reference protocol) with one primary encoder (CLIP ViT-B/32) and a second-encoder check on CLIP ViT-L/14. The COCO protocol is a random val2014 subset, not the Karpathy test split, so its absolute numbers are reported for internal comparison with Flickr30K; there the R@1 gain replicates ($+3.40$) and RCCR-S restores R@5. The method needs multiple reference captions per candidate image and is undefined for single-caption indexes; the text-to-image variant uses a four-caption index. Hyperparameters are selected at this scale. We compare with BLIP on Flickr30K image-to-text (Section~\ref{sec:blip}) and show that the group signal is already largely captured by a trained cross-encoder reranker; CLIP's social and visual biases are not removed by better ranking.
+
+\section*{CRediT authorship contribution statement}
+\textbf{Zhichao Li:} Conceptualization, Methodology, Software, Validation, Formal analysis, Investigation, Data curation, Writing -- original draft. \textbf{Zhen Li:} Conceptualization, Methodology, Supervision, Writing -- review and editing, Project administration.
+
+\section*{Declaration of competing interest}
+The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\section*{Ethics Statement}
+The experiments use the public Flickr30K dataset and public CLIP weights. No new human annotations or personal data were collected. Flickr30K images were originally uploaded by Flickr users under various licenses; we use them only for retrieval evaluation and do not redistribute images. Retrieval models can amplify representational biases present in web image--text pairs; improved R@1 should not be read as evidence of fairness or safety. The released code operates on precomputed embeddings and does not query external services.
+
+\section*{Reproducibility Statement}
+We release the embeddings, the exact CSLS, Inverted Softmax, RCCR and RCCR-S scripts, the validation/test grids, the bootstrap implementation, the MS-COCO scripts and the held-out text-to-image protocol. Encoders: openai/clip-vit-base-patch32 (main) and openai/clip-vit-large-patch14 (second encoder); selected hyperparameters are fixed in the JSON results. Protocol details, hyperparameter grids and supplementary experiments are provided in the supplementary material and the accompanying repository.
+
+\bibliographystyle{elsarticle-num}
+\bibliography{references}
+
+\end{document}

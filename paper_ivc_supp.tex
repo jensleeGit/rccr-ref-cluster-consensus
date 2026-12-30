@@ -1,0 +1,348 @@
+\documentclass[preprint,12pt]{elsarticle}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{multirow}
+\newcommand{\fitwidth}[1]{\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{#1}}
+
+\journal{Image and Vision Computing}
+
+
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue}
+
+\begin{document}
+
+\begin{frontmatter}
+\title{Supplementary Material for\\ Reference-Cluster Consensus Reranking for Image-to-Text Retrieval}
+\end{frontmatter}
+
+\appendix
+\renewcommand{\thetable}{S.\arabic{table}}
+\renewcommand{\thefigure}{S.\arabic{figure}}
+\renewcommand{\thesection}{\Alph{section}}
+
+\section{Implementation Details}
+\label{app:impl}
+
+\paragraph{Encoder and embeddings.}
+We use openai/clip-vit-base-patch32 (CLIP ViT-B/32) for all main results and openai/clip-vit-large-patch14 (CLIP ViT-L/14) for the second-encoder check. Image and text features are L2-normalized; similarity is the cosine dot product in float32. Text inputs are truncated to 77 tokens. For the ViT-B/32 features, the encoder runs on CPU (the script sets \texttt{CUDA\_VISIBLE\_DEVICES} to empty); the ViT-L/14 check runs on a single NVIDIA RTX 4060 Ti (16\,GB). The MS-COCO replication uses the same CPU ViT-B/32 pipeline.
+
+\paragraph{Feature extraction cost.}
+On CPU, extracting the 1,000 test images and 5,000 test captions took 106.3\,s (images 35.7\,s, texts 70.6\,s after loading); the 1,014 validation images and 5,070 validation captions took 213.7\,s. The MS-COCO extraction (2,000 images, 10,000 captions) took 140.4\,s on CPU (images 69.8\,s, texts 70.6\,s). On the RTX 4060 Ti, the ViT-L/14 extraction took 30.1\,s for the validation split and 27.8\,s for the test split. No fine-tuning or additional encodings are performed.
+
+\paragraph{Scripts and commands.}
+Feature extraction: \texttt{flickr\_clip.py} (test), \texttt{flickr\_val\_clip.py} (val), \texttt{flickr\_clip\_L14.py} (ViT-L/14 val and test), and \texttt{coco\_clip.py}. Main evaluation: \texttt{run\_p14\_p20.py} produces the validation grids, test grids, bootstrap CIs and the RCCR/CSLS error statistics. Sensitivity analyses: \texttt{extra\_p14\_p20.py} (Inverted Softmax sweep, beta grid), \texttt{extra\_appendices.py} (per-direction temperature selection, qualitative examples, beta$>$1 grid, timing), \texttt{eval\_L14.py} (second encoder), \texttt{coco\_eval.py} (MS-COCO replication: val selection, test evaluation, bootstrap, McNemar, fix/break, half-query). Commands: \texttt{python run\_p14\_p20.py}, \texttt{python extra\_p14\_p20.py}, \texttt{python extra\_appendices.py}, \texttt{python eval\_L14.py}, \texttt{python coco\_clip.py}, \texttt{python coco\_eval.py}.
+
+\paragraph{Software and seeds.}
+PyTorch 2.5.1+cu121 and Transformers 4.57.1; NumPy/SciPy for the statistics. Feature extraction is deterministic. The bootstrap uses 1,000 image-level resamples with seed 0 on Flickr30K (5,000 on MS-COCO); the query-subsampling check uses NumPy \texttt{RandomState} seeds 0 and 1 to draw 500 of the 1,000 images; the MS-COCO val/test split is a $\mathrm{RandomState}(0)$ permutation of images.
+
+\paragraph{Hyperparameters.}
+The main RCCR operating point is $k=5$, $\beta=2.5$ (selected on the extended validation grid), the shortlist variant uses $T=5$, and CSLS uses $k_c=10$; all are fixed before test. Inverted Softmax uses $\tau$ selected on validation per direction: $\tau=0.01$ for image-to-text; under the held-out text-to-image protocol (the main text, Section 4.11) validation selects $\tau=0.01$ on both Flickr30K encoders ($\tau=0.015$ on MS-COCO). Ties on validation are resolved toward the larger $\tau$ in the tables, and the tie range is reported in Appendix~\ref{app:hyper}. On MS-COCO, validation selects $k=5$, $\beta=1.2$ on the extended RCCR grid, Inverted Softmax $\tau=0.015$, and row/column softmax $\tau=0.015$; the main COCO table displays row/column softmax at the $\tau=0.02$ setting used on Flickr30K for comparability.
+
+\section{Dataset and Protocol Details}
+\label{app:dataset}
+
+\paragraph{Splits.}
+Flickr30K \citep{young2014flickr,plummer2015flickr30k} has 31,014 images; the standard split used here is 29,000 training images, 1,014 validation images with 5,070 captions, and 1,000 test images with 5,000 captions. The training split is not used. We read the annotations CSV and the image archive from the public \texttt{nlphuji/flickr30k} release (Hugging Face). The dataset card states no separate license; the images are Flickr uploads under their respective licenses, and the captions are released for research use. We do not redistribute the images.
+
+\paragraph{Metric definitions.}
+For image-to-text retrieval, let $\mathrm{rank}_i$ be the position of the first caption belonging to image $i$ when all 5,000 test captions are sorted by decreasing similarity to query image $i$. Then $R@K=\frac{1}{N}\sum_{i=1}^{N}\mathbb{1}[\mathrm{rank}_i\le K]$ and $\mathrm{mean\ recall}=(R@1+R@5+R@10)/3$. For the baseline table only image-to-text is reported (RCCR is restricted to that direction). Bootstrap CIs resample the 1,000 images with replacement (1,000 resamples, seed 0); for a pair of methods the same resample is used for both.
+
+\paragraph{Baselines.}
+PRF replaces the query image embedding by $q'=\mathrm{normalize}(q_I+0.1\,t_{c_1})$, where $c_1$ is the top-1 retrieved caption, and re-ranks with $q'^\top T$. Row/column softmax computes $R=\mathrm{softmax}(S/\tau)$ along rows and $C=\mathrm{softmax}(S/\tau)$ along columns and scores $0.5(R+C)$; the original setting is $\tau=0.02$. CSLS uses $k_c=10$ neighbors on both sides. Inverted Softmax subtracts $\tau\log\sum_{i'}\exp(S_{i'j}/\tau)$ for each target column $j$ (for image-to-text; the symmetric form is used for text-to-image).
+
+\section{Full Hyperparameter Search}
+\label{app:hyper}
+
+\paragraph{RCCR grids.} Tables 3 and 5 of the main text give the full $3\times11$ validation and test grids for $k\in\{2,3,5\}$ and $\beta\in\{0.1,0.3,0.5,0.8,1.0,1.2,1.5,1.8,2.0,2.5,3.0\}$. Beyond the grid at $k=5$ on the test set, R@1 is 86.10, 86.50, 86.50, 86.10, 85.50 and 85.80 for $\beta=1.0,1.5,2.0,3.0,5.0,10.0$. The extended grids place the validation-selected $\beta$ inside the grid on all three datasets ($2.5$; $1.0$ tied with $2.0$; $1.2$ tied with $2.0$) and show a broad maximum: on Flickr30K test the $k=5$ row stays at 86.1--86.5\% for $\beta\in[1.0,3.0]$. Table~\ref{tab:shortlist} reports the shortlist sweep of RCCR-S.
+
+\begin{table}[h]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\fitwidth{\begin{tabular}{lcccc}
+\toprule
+Dataset & $T$ & test R@1 & R@5 & mean recall \\
+\midrule
+Flickr30K (ViT-B/32) & 5 & 86.30 & 96.40 & 93.77 \\
+Flickr30K (ViT-L/14) & 5 & 91.60 & 98.00 & 96.30 \\
+MS-COCO val2014 & 5 & 77.50 & 92.80 & 89.07 \\
+\bottomrule
+\end{tabular}}
+\caption{RCCR-S shortlist results at the operating point $T=5$ ($T\in\{3,5,10,20\}$ changes test R@1 by at most 0.5 points on any dataset; the full sweep is in the released results). $k$ and $\beta$ are re-selected on validation for each $T$: $k=5,\beta=2.5$ (ViT-B/32), $k=5,\beta=1.0$ (ViT-L/14), $k=5,\beta=1.2$ (MS-COCO). For $T\le5$ the group term never touches captions below rank $T$ of the CSLS list, so R@5 cannot decrease.}
+\label{tab:shortlist}
+\end{table}
+\begin{table}[h]
+\centering
+\small
+\fitwidth{\begin{tabular}{lcccc}
+\toprule
+$k_c$ & 3 & 5 & 10 & 20 \\
+\midrule
+validation CSLS R@1 (\%) & \textbf{85.4} & 84.4 & 83.1 & 82.4 \\
+test CSLS R@1 (\%) & \textbf{83.5} & 83.2 & 82.9 & 82.4 \\
+\bottomrule
+\end{tabular}}
+\caption{CSLS neighborhood $k_c$ sensitivity on Flickr30K (image-to-text R@1, $\beta$ not used). Validation selects $k_c=3$; under $k_c=3$ the test CSLS is 83.5 and the extended-grid RCCR reaches 87.1 (validation-selected $k=5,\beta=1.5$; 87.1/96.7/98.7, mean recall 94.17; $+3.60$, 95\% CI $[+2.10,+5.10]$; 49 fixes, 13 breaks). The original $k_c=10$ setting is kept in the main table for continuity.}
+\label{tab:kc}
+\end{table}
+
+\begin{table}[h]
+\centering
+\small
+\fitwidth{\begin{tabular}{lccccc}
+\toprule
+$k$ (group top-$k$) & $\beta=0.1$ & 0.3 & 0.5 & 0.8 & 1.0 \\
+\midrule
+$k=1$ (test R@1, \%) & 82.7 & 82.6 & 82.3 & 82.0 & 81.9 \\
+$k=1$ (val R@1, \%) & 82.9 & 82.9 & 82.5 & 82.0 & 81.8 \\
+\bottomrule
+\end{tabular}}
+\caption{The $k=1$ (max-pooling) control for the group-consensus term. $k=1$ is below CSLS on both splits, supporting the multi-reference averaging interpretation.}
+\label{tab:k1}
+\end{table}
+
+
+\paragraph{CSLS neighborhood.} We use $k_c=10$ for all CSLS results in the main tables. A preliminary sweep over $k_c\in\{3,5,10,20,50\}$ gave test image-to-text R@1 of 83.5, 83.2, 82.9, 82.4 and 81.5 for CSLS alone, while validation favors $k_c=3$ (85.4 vs.\ 83.1 at $k_c=10$). Under $k_c=3$ the picture is unchanged or stronger: CSLS is 83.5 and the extended-grid RCCR reaches 87.1 at validation-selected $k=5,\beta=1.5$ (Table~\ref{tab:kc}). For continuity with prior work the main tables keep the original $k_c=10$ setting.
+
+\paragraph{Inverted Softmax temperature selection.}
+Table~\ref{tab:tausel} reports the validation grid for the added baseline (image-to-text). For Inverted Softmax, validation image-to-text R@1 peaks at $\tau=0.01$ (89.05), giving 85.30 test R@1. Under the held-out text-to-image protocol of the main text, Section 4.11, validation selects $\tau=0.01$ for Inverted Softmax on ViT-B/32 (test 61.60; $\tau=0.015$ on MS-COCO, test 64.40). For row/column softmax, a validation sweep over $\tau\in\{0.01,0.02,0.03,0.05,0.1\}$ selects $\tau=0.01$ (validation average R@1 73.77), giving test image-to-text R@1 83.40; the original $\tau=0.02$ gives 83.80. The main table keeps the original $\tau=0.02$ row for continuity and notes the validation-selected alternative.
+
+\begin{table}[h]
+\centering
+\small
+\fitwidth{\begin{tabular}{lccccc}
+\toprule
+$\tau$ & 0.005 & 0.01 & 0.015 & 0.02 & 0.03 \\
+\midrule
+Inverted Softmax (val i2t R@1) & 87.97 & \textbf{89.05} & 88.26 & 85.90 & 81.07 \\
+\bottomrule
+\end{tabular}}
+\caption{Validation image-to-text R@1 (\%) for the added hubness baselines (Flickr30K val, 1,014 images). The selected cells are bold.}
+\label{tab:tausel}
+\end{table}
+
+
+\section{Additional Results}
+\label{app:results}
+
+\paragraph{Bootstrap CIs.} For RCCR$-$CSLS, the paired bootstrap mean difference is $+3.52$ points in R@1 (95\% CI $[+1.80,+5.20]$) and $+0.75$ points in mean recall (95\% CI $[+0.03,+1.43]$); for RCCR$-$CLIP the R@1 mean difference is $+7.11$ points (95\% CI $[+5.20,+9.10]$) and the mean recall difference $+2.58$ (95\% CI $[+1.70,+3.43]$). For RCCR-S ($T=5$) against CSLS the R@1 mean difference is $+3.42$ (95\% CI $[+1.70,+5.10]$) and the mean recall difference $+1.13$ (95\% CI $[+0.60,+1.67]$); R@5 and R@10 are identical to CSLS by construction. These CIs resample images (1,000 resamples, seed 0), not captions; the evaluation unit is the query image for image-to-text.
+
+\paragraph{Held-out text-to-image protocol: grids, baselines and selection.}
+The protocol of the main text, Section 4.11 indexes four captions per image (4,000 captions, 1,000 candidate images) and uses the fifth caption of each image as a query (1,000 queries); no query caption is a candidate and every group has size four, so the group term can use at most $k=4$ references. Table~\ref{tab:t2igrid} lists the validation and test R@1 grids. On all three datasets validation selects $k=2$, $\beta=0.5$ (validation R@1 67.65 for ViT-B/32, 70.41 for ViT-L/14, 65.10 for MS-COCO), which is interior to the grid. Validation also selects Inverted Softmax $\tau=0.01$ on both Flickr30K encoders ($\tau=0.015$ on MS-COCO). Validation baselines (R@1): ViT-B/32 CLIP 50.69, CSLS 58.58, Inverted Softmax 66.96; ViT-L/14 CLIP 58.48, CSLS 65.78, Inverted Softmax 71.99; MS-COCO CLIP 50.80, CSLS 58.60, Inverted Softmax 64.70. Test results, R@1/R@5/R@10 (mean recall): ViT-B/32 CLIP 51.70/77.80/84.90 (71.47), CSLS 57.90/82.20/88.10 (76.07), Inverted Softmax 61.60/83.90/89.50 (78.33), RCCR 65.80/88.80/92.90 (82.50); ViT-L/14 CLIP 54.80/81.80/88.20 (74.93), CSLS 62.90/87.00/92.70 (80.87), Inverted Softmax 67.60/89.30/93.60 (83.50), RCCR 70.50/90.90/94.10 (85.17); MS-COCO CLIP 51.20/79.60/87.90 (72.90), CSLS 59.30/84.10/92.20 (78.53), Inverted Softmax 64.40/87.00/93.50 (81.63), RCCR 67.20/89.00/94.50 (83.57). Paired bootstrap 95\% CIs for RCCR$-$CSLS (1,000 resamples, seed 0): ViT-B/32 R@1 $+7.90$ $[+5.70,+10.10]$, mean recall $+6.46$ $[+5.20,+7.70]$, 105 fixes / 26 breaks, McNemar $p=3.8\times10^{-12}$; ViT-L/14 $+7.60$ $[+5.30,+10.00]$, mean recall $+4.33$ $[+3.00,+5.67]$, 118/42, $p=3.0\times10^{-9}$; MS-COCO $+7.89$ $[+5.70,+10.10]$, mean recall $+5.03$ $[+3.97,+6.13]$, 110/31, $p=2.9\times10^{-11}$.
+
+\begin{table}[h]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\fitwidth{\begin{tabular}{llcccccccc}
+\toprule
+ & & \multicolumn{8}{c}{$\beta$} \\
+\cmidrule(l){3-10}
+Dataset / split & $k$ & 0.1 & 0.3 & 0.5 & 0.8 & 1.0 & 1.2 & 1.5 & 2.0 \\
+\midrule
+\multicolumn{10}{l}{\emph{Flickr30K, CLIP ViT-B/32}} \\
+validation & 2 & 62.8 & 67.6 & \textbf{67.7} & 66.7 & 66.0 & 65.7 & 64.9 & 64.2 \\
+validation & 3 & 62.7 & 66.4 & 66.1 & 64.6 & 63.1 & 62.9 & 62.1 & 61.4 \\
+validation & 4 & 63.0 & 66.1 & 64.5 & 63.4 & 61.5 & 61.0 & 59.6 & 58.2 \\
+test & 2 & 61.9 & 65.0 & 65.8 & 66.8 & 66.4 & 65.6 & 65.1 & 63.5 \\
+test & 3 & 61.7 & 64.8 & 64.7 & 65.7 & 65.3 & 64.9 & 63.3 & 61.7 \\
+test & 4 & 61.7 & 63.6 & 63.5 & 63.5 & 63.0 & 62.2 & 60.8 & 59.0 \\
+\midrule
+\multicolumn{10}{l}{\emph{Flickr30K, CLIP ViT-L/14}} \\
+validation & 2 & 68.8 & 69.6 & \textbf{70.4} & 69.6 & 68.9 & 67.9 & 66.7 & 64.9 \\
+validation & 3 & 68.8 & 69.6 & 68.9 & 68.2 & 66.7 & 66.2 & 65.0 & 62.9 \\
+validation & 4 & 68.7 & 68.6 & 67.9 & 66.6 & 65.3 & 63.4 & 61.2 & 59.4 \\
+test & 2 & 67.0 & 69.4 & 70.5 & 68.5 & 68.0 & 67.1 & 66.5 & 64.4 \\
+test & 3 & 66.7 & 69.0 & 70.1 & 67.9 & 66.1 & 65.7 & 64.6 & 62.4 \\
+test & 4 & 66.8 & 68.6 & 68.6 & 66.6 & 64.7 & 63.9 & 62.6 & 60.4 \\
+\midrule
+\multicolumn{10}{l}{\emph{MS-COCO val2014, CLIP ViT-B/32}} \\
+validation & 2 & 60.2 & 62.9 & \textbf{65.1} & 64.3 & 64.3 & 64.2 & 63.9 & 62.8 \\
+validation & 3 & 60.7 & 62.2 & 64.0 & 64.4 & 64.2 & 63.8 & 62.9 & 61.9 \\
+validation & 4 & 60.6 & 61.5 & 63.0 & 63.1 & 62.4 & 61.9 & 61.5 & 60.7 \\
+test & 2 & 62.9 & 65.6 & 67.2 & 67.9 & 67.6 & 67.4 & 66.8 & 65.7 \\
+test & 3 & 63.2 & 65.3 & 66.9 & 66.9 & 67.2 & 66.6 & 65.5 & 64.3 \\
+test & 4 & 63.2 & 65.3 & 66.3 & 66.7 & 66.1 & 65.3 & 64.3 & 63.0 \\
+\bottomrule
+\end{tabular}}
+\caption{Held-out text-to-image R@1 grids (\%): four captions per image are indexed and the fifth caption is the query. Validated-selected cell $k=2$, $\beta=0.5$ in bold on all three datasets; CSLS baselines: ViT-B/32 58.58 (val) / 57.90 (test), ViT-L/14 65.78 / 62.90, MS-COCO 58.60 / 59.30.}
+\label{tab:t2igrid}
+\end{table}
+\section{Second Dataset: MS-COCO Replication}
+\label{app:coco}
+
+\paragraph{Protocol.}
+We use MS-COCO val2014 \citep{chen2015coco} only: the 40,504 val images and the five-caption annotations in \texttt{captions\_val2014.json}. Of the val images, 40,373 have exactly five captions (128 have six and 3 have seven); we restrict to the five-caption images so that every candidate group has size five, as on Flickr30K. A NumPy \texttt{RandomState(0)} permutation of these 40,373 image ids draws 2,000 images; the first 1,000 form the validation split (hyperparameter selection only) and the last 1,000 the test split. Each split has 5,000 captions in groups of five consecutive captions per image, so both similarity matrices are $1000\times5000$ exactly as in the Flickr30K protocol. This is a random image-level 5-reference protocol on val2014, not the official Karpathy split; we did not use train2014 or test2014 images or captions, and absolute numbers are reported for internal comparison with the Karpathy-protocol COCO literature. Features are CLIP ViT-B/32 on CPU (2,000 images, 10,000 captions; 140.4\,s); the validation and test embeddings never overlap. Scripts: \texttt{coco\_clip.py} (sampling and features), \texttt{coco\_eval.py} (selection, evaluation, statistics); results in \texttt{p14\_coco\_results.json}.
+
+\paragraph{Validation selection and grids.} Validation R@1 is 72.10 for CLIP and 76.30 for CSLS. On the extended grid the RCCR grid selects $k=5$, $\beta=1.2$ (validation R@1 80.00, tied with $\beta=2.0$; we take the smaller), so the selection is interior to the grid; the $k=5$ validation row stays within 79.6--80.0 for $\beta\in[0.8,3.0]$. Validation-selected temperatures: Inverted Softmax $\tau=0.015$ (val grid over $\tau\in\{0.005,0.01,0.015,0.02,0.03,0.05\}$: 76.4/76.9/77.8/77.3/75.2/71.5), row/column softmax $\tau=0.015$ (76.1/77.4/78.0/77.3/75.5/72.0). Table~\ref{tab:cocogrid} gives the COCO RCCR grids; every cell with $\beta\ge0.3$ beats CSLS on test (74.20), and the $k=5$ row is uniformly strongest on validation and best on test (test maximum 77.7 at $\beta\in\{2.0,2.5\}$).
+
+\begin{table}[h]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.4pt}
+\fitwidth{\begin{tabular}{lccccccccccc}
+\toprule
+& \multicolumn{11}{c}{$\beta$} \\
+\cmidrule(l){2-12}
+group top-$k$ & 0.1 & 0.3 & 0.5 & 0.8 & 1.0 & 1.2 & 1.5 & 1.8 & 2.0 & 2.5 & 3.0 \\
+\midrule
+\multicolumn{12}{l}{\emph{MS-COCO validation R@1}} \\
+$k=2$ & 76.4 & 76.9 & 77.5 & 77.1 & 77.0 & 77.0 & 77.1 & 77.4 & 77.2 & 77.1 & 77.2 \\
+$k=3$ & 76.6 & 77.3 & 77.8 & 77.8 & 77.8 & 77.8 & 78.3 & 78.4 & 78.1 & 78.2 & 78.1 \\
+$k=5$ & 77.0 & 78.0 & 78.4 & 79.6 & 79.8 & \textbf{80.0} & 79.8 & 79.8 & 80.0 & 79.8 & 79.7 \\
+\midrule
+\multicolumn{12}{l}{\emph{MS-COCO test R@1}} \\
+$k=2$ & 74.2 & 74.5 & 75.2 & 75.7 & 75.7 & 75.6 & 75.7 & 75.4 & 75.5 & 74.9 & 74.7 \\
+$k=3$ & 74.2 & 75.1 & 76.0 & 76.0 & 76.4 & 76.6 & 76.6 & 76.6 & 76.7 & 76.9 & 76.9 \\
+$k=5$ & 74.8 & 75.6 & 76.0 & 76.7 & 77.0 & \textbf{77.6} & 77.5 & 77.6 & 77.7 & 77.7 & 77.5 \\
+\bottomrule
+\end{tabular}}
+\caption{MS-COCO val2014 RCCR grids over the extended $\beta$ grid (image-to-text R@1, \%). Top: 1,000-image validation split; bottom: 1,000-image test split. CSLS baselines: 76.30 (val), 74.20 (test). The validation-selected cell is $k=5$, $\beta=1.2$ (80.00, tied with $\beta=2.0$; we take the smaller); test cells peak at 77.7 ($\beta\in\{2.0,2.5\}$).}
+\label{tab:cocogrid}
+\end{table}
+
+\begin{table}[h]
+\centering
+\small
+\fitwidth{\begin{tabular}{lcccc}
+\toprule
+MS-COCO val2014 test (i2t) & R@1 & R@5 & R@10 & mean recall \\
+\midrule
+CLIP zero-shot & 69.00 & 90.70 & 95.70 & 85.13 \\
+CLIP + row/col softmax (val $\tau{=}0.015$) & 76.20 & 93.50 & 96.70 & 88.80 \\
+CLIP + row/col softmax ($\tau{=}0.02$) & 76.70 & 92.90 & 96.70 & 88.77 \\
+CLIP + CSLS ($k_c=10$) & 74.20 & 92.80 & 96.90 & 87.97 \\
+CLIP + Inverted Softmax (val $\tau{=}0.015$) & 77.20 & 93.00 & 96.30 & 88.83 \\
+RCCR (val $k{=}5$, $\beta{=}1.2$) & 77.60 & 91.00 & 96.10 & 88.23 \\
+RCCR-S ($T{=}5$, val $k{=}5$, $\beta{=}1.2$) & 77.50 & 92.80 & 96.90 & 89.07 \\
+RCCR (transferred Flickr30K setting $k{=}5$, $\beta{=}2.5$) & 77.70 & 89.20 & 94.30 & 87.07 \\
+\bottomrule
+\end{tabular}}
+\caption{Full COCO test table (all baselines, the shortlist variant and the transferred Flickr30K setting; no re-selection).}
+\label{tab:cocofull}
+\end{table}
+
+\begin{table}[h]
+\centering
+\small
+\fitwidth{\begin{tabular}{lcc}
+\toprule
+Paired comparison on COCO test & R@1 diff (95\% CI) & mean recall diff (95\% CI) \\
+\midrule
+RCCR $-$ CSLS & $+3.40$ $[+1.50,+5.10]$ & $+0.28$ $[-0.47,+1.00]$ \\
+RCCR-S $-$ CSLS & $+3.30$ $[+1.50,+5.00]$ & $+1.11$ $[+0.57,+1.67]$ \\
+RCCR $-$ CLIP & $+8.59$ $[+6.50,+10.80]$ & $+3.10$ $[+2.17,+4.13]$ \\
+\midrule
+Comparison & McNemar $b$/$c$ & $p$ \\
+\midrule
+RCCR vs.\ CSLS & 57 / 23 & $3.7\times10^{-4}$ \\
+RCCR-S vs.\ CSLS & 56 / 23 & $5.3\times10^{-4}$ \\
+RCCR vs.\ CLIP & 103 / 17 & $6.8\times10^{-16}$ \\
+\bottomrule
+\end{tabular}}
+\caption{MS-COCO test significance: paired image-level bootstrap (1,000 resamples, seed 0) and exact McNemar on top-1 ($b$ = fixed, $c$ = broken for the first-named method).}
+\label{tab:cocosig}
+\end{table}
+
+\paragraph{Fix/break decomposition and half-query check.} Relative to CSLS on COCO test, RCCR fixes 57 top-1 errors and breaks 23 (net $+34$); the median old rank of fixed images is 2 (41 at rank 2, 13 at rank 3, 2 at rank 4, 1 at rank 6; maximum 6), the same near-tie pattern as on Flickr30K. The breaks are more frequent than on Flickr30K (23 vs.\ 19), consistent with the R@5 drop. Table~\ref{tab:cocosig} reports the paired bootstrap intervals and exact McNemar tests. Under the half-query stress test on COCO (500 queries, seeds 0 and 1, full 5,000-caption gallery; same recipe as Table 7 of the main text), RCCR keeps its gain over CSLS (77.4/76.6 at $\beta=1.2$, vs.\ 74.0/74.8; at $\beta=1.0$: 76.8/76.4) Inverted Softmax reaches 77.4/77.6 (Table~\ref{tab:cocohalf}).
+
+\begin{table}[h]
+\centering
+\small
+\fitwidth{\begin{tabular}{lcc}
+\toprule
+Method (COCO i2t R@1) & Seed 0 & Seed 1 \\
+\midrule
+CLIP & 69.8 & 68.2 \\
+CSLS & 74.0 & 74.8 \\
++ Inverted Softmax (val $\tau=0.015$) & 77.4 & 77.6 \\
++ RCCR (val $k=5$, $\beta=1.2$) & 77.4 & 76.6 \\
+\bottomrule
+\end{tabular}}
+\caption{Half-query stress test on COCO test (500 random queries, seeds 0 and 1). RCCR keeps its gain under query subsampling.}
+\label{tab:cocohalf}
+\end{table}
+
+\section{Ablations}
+\label{app:ablations}
+
+\paragraph{Definition variant: group consensus on the CSLS matrix.} Eq. (2) computes $G_{qi}$ from the raw similarity matrix $S$. If instead $G_{qi}$ is computed from the CSLS-calibrated matrix $S^{\text{csls}}$ (and added to it), the test image-to-text R@1 is 87.70 on ViT-B/32 and 92.80 on ViT-L/14 under the same extended grid and validation selection (Table~\ref{tab:definition}). This definition mixes the global calibration and the group term (the group mean then already subtracts neighborhood means), which is why we report the cleaner raw-$S$ variant (86.40 and 91.60) in the main results. Both variants use $(k,\beta)$ selected on validation under their own definition; we disclose the variant numbers for completeness.
+
+\begin{table}[h]
+\centering
+\small
+\fitwidth{\begin{tabular}{lccc}
+\toprule
+Definition & ViT-B/32 test R@1 (\%) & ViT-L/14 test R@1 (\%) & note \\
+\midrule
+RCCR with $G$ from raw $S$ (reported) & 86.40 & 91.60 & clean separation of terms \\
+RCCR with $G$ from $S^{\text{csls}}$ (variant) & 87.70 & 92.80 & mixes global and group terms \\
+\bottomrule
+\end{tabular}}
+\caption{Definition ablation for the group-consensus term on the extended grid, with $(k,\beta)$ selected on validation under each definition (raw $S$: $k=5,\beta=2.5$ on ViT-B/32 and $k=5,\beta=1.0$ on ViT-L/14; variant: $k=5,\beta=2.5$ and $k=5,\beta=1.5$).}
+\label{tab:definition}
+\end{table}
+
+\section{Error Analysis and Qualitative Examples}
+\label{app:errors}
+
+RCCR fixes 54 images that CSLS ranks outside the top-1 and breaks 19 images that CSLS ranks first (net $+35$). Among the fixed images, the old CSLS rank of the correct caption is 2 for 35 images, 3 for 11, 4 for 3, 5 for 3, and 6 for 2 (median 2, maximum 6). Table~\ref{tab:examples} lists three fixed and two break examples. In the first fixed example (image 1395410911.jpg), CSLS's top-1 caption belongs to another image (693) and describes a street corner; all five captions of the query image describe people walking a shopping street, so the group term raises the query image's caption from rank 2 to rank 1. In the second (1397344877.jpg) the correct caption of the query image is at rank 3 and is promoted to rank 1 by the same mechanism, and in the third (16495609.jpg) a tug-of-war caption is promoted from rank 2. Break cases occur when a different candidate group happens to have a high average similarity to the query image (for example, another outdoor work or animal scene), so the group term promotes a wrong image's caption above the correct one (images 1044798682 and 1526325728).
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.15}
+\fitwidth{\begin{tabular}{@{}l l c l c@{}}
+\toprule
+Image & CSLS top-1 caption & rank & RCCR top-1 caption & rank \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Fixed cases (CSLS wrong, RCCR correct)}} \\
+1395410911 & ``A street corner with stores \ldots'' (other) & 2 & ``Many people are walking along a sidewalk \ldots'' (query) & 1 \\
+1397344877 & ``Africans walking down a crowded alley \ldots'' (other) & 3 & ``A large group of people fill a street'' (query) & 1 \\
+16495609 & ``Two boys holding a green rope \ldots'' (other) & 2 & ``Elementary school students play tug-of-war'' (query) & 1 \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{Break cases (CSLS correct, RCCR wrong)}} \\
+1044798682 & ``A man in a white shirt stands high up on scaffolding'' (query) & 1 & ``A worker in a yellow jacket is hoisted up \ldots'' (other) & 3 \\
+1526325728 & ``A gray colored dog walks in wet sand at a beach.'' (query) & 1 & ``A brown dog with a brown collar digging \ldots'' (other) & 3 \\
+\bottomrule
+\end{tabular}}
+\caption{Qualitative fix and break cases on Flickr30K test (image files are .jpg; the suffix is omitted; captions abbreviated; ``query''/``other'' marks the source image). In the fixed cases CSLS ranks every caption of the query image outside the top-1 and RCCR promotes one to rank 1; in the break cases another candidate group has a higher average similarity to the query image and RCCR demotes the correct caption to rank 3.}
+\label{tab:examples}
+\end{table}
+
+
+\section{Reproducibility Checklist}
+\label{app:checklist}
+
+\begin{itemize}
+\item \textbf{Code and data.} All scripts, cached embeddings and JSON results are in the supplementary material; datasets and CLIP/BLIP weights are public; no new annotations or personal data.
+\item \textbf{Hyperparameters and randomness.} All grids, selected operating points and seeds are reported in Appendix~\ref{app:impl} and Appendix~\ref{app:hyper}; feature extraction and ranking are deterministic.
+\item \textbf{Statistics.} Paired image-level bootstrap 95\% CIs, exact McNemar tests, fix/break decomposition, the $T$ sweep and the held-out text-to-image protocol are reported in the main text and appendices.
+\item \textbf{Compute.} CPU feature extraction (minutes) and one optional 16\,GB GPU for the ViT-L/14 check; no training.
+\end{itemize}
+
+\section{Broader Impact and Extended Limitations}
+\label{app:impact}
+
+\paragraph{Broader impact.}
+RCCR is a cheap post-processing reranker for multi-reference image-to-text retrieval; it does not train a model, query external services, or collect data. Its benefit is an interpretable group-level signal; its risk is over-reliance on benchmark structure (five references per image) that may not exist in a deployment collection with one caption per image. It also inherits CLIP's biases: ranking improvements do not remove representational harms. Any deployment should report the reference-group structure and audit retrieval outputs across demographic and semantic subgroups.
+
+\paragraph{Extended limitations.} (a) Evaluation covers two datasets (Flickr30K; a 1,000-image MS-COCO val2014 5-reference protocol that is not the Karpathy split) and two frozen encoders (CLIP ViT-B/32, ViT-L/14), plus a BLIP check (the main text, Section 4.12). (b) RCCR requires several references per candidate image and is undefined for single-caption indexes. (c) The group term uses the caption-to-image grouping of the retrieval index; a system that does not expose this metadata cannot apply it. (d) The text-to-image variant indexes four captions per image, so its absolute numbers are not directly comparable to image-to-text (Appendix~\ref{app:leakage}). (e) Hyperparameters are selected at this scale; other encoders may prefer a different $\beta$.
+
+\section{Leakage Audit for the Text-to-Image Direction}
+\label{app:leakage}
+
+We explain in detail the leakage that rules out applying the group term to the standard caption gallery in the text-to-image direction, and why the held-out-caption index of the main text, Section 4.11 is the protocol we use. In the text-to-image direction the query is a caption $q$ that is itself one of the five reference captions of its source image $g(q)$. If one defines the analogous group consensus for a candidate image $i$ using caption--caption similarities, $G^{\text{t2i}}_{qi}=\frac{1}{k}\sum_{c\in \mathrm{top}\text{-}k(\mathcal{G}_i;\,\text{sim}(q,\cdot))}\text{sim}(q,c)$, then for the candidate $i=g(q)$ the group $\mathcal{G}_i$ contains the query caption $q$ itself: the similarity $\text{sim}(q,q)=1$ enters the top-$k$ mean and the score of the correct image is boosted by the query's own membership in its group. This is label leakage, because the query's ground-truth image identity determines which candidate group contains the query caption; the query caption is also its own best gallery match.
+
+Three natural repairs have different leakage status. (i) \emph{Drop-max heuristic}: drop each group's single largest similarity to $q$ (assuming it is the self-match) and average the rest. On the standard five-caption gallery this gives test R@1 81.76 (ViT-B/32, validation-selected $k=2$, $\beta=1.5$), 83.62 (ViT-L/14) and 74.08 (MS-COCO), but it is not clean: the query caption still belongs to the caption gallery that supplies the base CSLS score, so a large part of the number reflects the easier transductive protocol (CSLS itself is 65.34 there, against 57.90 on the held-out index), and dropping the largest similarity also penalizes other candidate groups that have a genuinely close caption. (ii) \emph{Oracle exclusion}: delete only the query's own caption from the gallery, which requires knowing its ground-truth image $g(q)$ at scoring time. This gives 74.02 on ViT-B/32 ($+8.68$, 95\% CI $[+7.52,+9.90]$; mean recall $+5.04$ $[+4.47,+5.62]$; 560 fixes, 126 breaks, $p=7.7\times10^{-66}$), 76.72 on ViT-L/14 and 64.26 on MS-COCO, but it uses the label $g(q)$ and is therefore an oracle reference, not a deployable zero-shot method. (iii) \emph{Held-out-caption index} (the main text, Section 4.11): each image keeps four captions in the index and its fifth caption serves as a query, so the query caption is not a candidate, every group has the same size four, and no label is used at any point. This is the only protocol that is both leak-free and deployable; it gives 65.80 on ViT-B/32 (CSLS 57.90), 70.50 on ViT-L/14 and 67.20 on MS-COCO. For reference, the leaky variant on the standard gallery reaches 86.84 (ViT-B/32, $k=5$, $\beta=1.0$), which we report only as an illustration of the size of the leak. In the image-to-text direction the query is a separate image; its similarity to candidate captions is computed from the encoder, and no caption of the candidate group is the query, so Eq. (2) uses only test-time index metadata (which captions belong to the same candidate image) and no label of the query. We note that this index metadata is itself a form of grouping information; a retrieval system that does not expose caption-to-image grouping cannot apply the group term.
+
+\bibliographystyle{elsarticle-num}
+\bibliography{references}
+
+\end{document}

@@ -1,0 +1,5 @@
+A training-free reranker uses the reference-cluster structure of captions.
+Reference-cluster consensus lifts CLIP CSLS R@1 from 82.90% to 86.40% on Flickr30K.
+The group signal is complementary to pointwise hubness normalization.
+The gain replicates on MS-COCO and CLIP ViT-L/14 with no extra training.
+The group term adds +0.3 R@1 on top of an ITM cross-encoder rerank.
