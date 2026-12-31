@@ -22,6 +22,7 @@ scores. It adds no parameters, no training and no extra encodings.
 | `results/` | JSON result files behind the tables and in-text numbers. |
 | `highlights.txt` | The five IVC highlights. |
 | `cover_letter_IVC.docx` / `cover_letter_IVC.pdf` | Cover letter (1 page), SDU template layout. |
+| `abstract_IVC.docx` | Abstract file for the Editorial Manager upload step (title, author list, abstract text). |
 
 ## Headline numbers (Flickr30K test, CLIP ViT-B/32, image-to-text)
 
