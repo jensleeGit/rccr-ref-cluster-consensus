@@ -21,6 +21,7 @@ scores. It adds no parameters, no training and no extra encodings.
 | `code/` | The exact P14 scripts used to produce every number in the paper and appendix (see `code/README.md`). |
 | `results/` | JSON result files behind the tables and in-text numbers. |
 | `highlights.txt` | The five IVC highlights. |
+| `cover_letter_IVC.docx` / `cover_letter_IVC.pdf` | Cover letter (1 page), SDU template layout. |
 
 ## Headline numbers (Flickr30K test, CLIP ViT-B/32, image-to-text)
 
