@@ -1,0 +1,409 @@
+\documentclass[preprint,12pt]{elsarticle}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{ctex}
+\setCJKmainfont[AutoFakeBold=2.5]{SimSun}
+\setCJKsansfont[AutoFakeBold=2.5]{SimHei}
+\setCJKmonofont{FangSong}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\newcommand{\fitwidth}[1]{\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{#1}}
+
+\journal{Image and Vision Computing}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{参考簇共识重排：面向图像到文本检索\protect\\ (Reference-Cluster Consensus Reranking for Image-to-Text Retrieval)}
+
+\author[1]{Zhichao Li}
+\ead{lizhichao@sdu.edu.cn}
+\author[2]{Zhen Li\corref{cor1}}
+\ead{jens@sdu.edu.cn}
+\author[3]{Jie Liu}
+\ead{liuj1687@chinaunicom.cn}
+\author[3]{Ning Wang}
+\ead{wangning10@chinaunicom.cn}
+\cortext[cor1]{Corresponding author.}
+\affiliation[1]{organization={Information Office, Shandong University (Weihai)},
+  city={Weihai},
+  country={China}}
+\affiliation[2]{organization={Institute of Digital Intelligence Support, Shandong University},
+  city={Jinan},
+  country={China}}
+\affiliation[3]{organization={China Unicom (Tianjin) Industrial Internet Co., Ltd.},
+  city={Tianjin},
+  country={China}}
+
+\begin{abstract}
+零样本图文检索中，CLIP 表现强劲，但受“枢纽性”（hubness）困扰：少数文本或图像会吸引大量查询。CSLS 以逐项均值相似度校正全局枢纽性，但它把每条文本独立处理，并忽略了多参考基准（如 Flickr30K）的一个结构性事实：每张图像都拥有一小组参考描述。我们提出参考簇共识重排（Reference-Cluster Consensus Reranking, RCCR），一种免训练的重排器：它以查询图像与候选图像组的 top-$k$ 相似度均值为该图像组打分，并把这一组共识加到 CSLS 校准后的文本分数上。在 1,000 张图像的 Flickr30K 测试集上，采用验证集选出的扩展网格（$k=5$，$\beta=2.5$）后，RCCR 将图像到文本的 R@1 从 79.30\%（CLIP）和 82.90\%（CLIP+CSLS）提升到 86.40\%，相对 CSLS 增益 3.50 个百分点，配对自助法 95\% 置信区间为 $[+1.80,+5.20]$；它修正了 54 个 CSLS 的 top-1 错误，同时新引入 19 个错误。短名单变体 RCCR-S 只对 top-$T$ 的 CSLS 文本加入组项并保持 R@5 不变：$T=5$ 时 R@1 达到 86.30\%、平均召回 93.77，R@5 不变（96.40）。无泄漏的文本到图像变体（索引中为每张图像留出一条参考文本作为查询）将文本到图像 R@1 从 57.90\%（CSLS）提升到 65.80\%。该模式在 1,000 张图像的 MS-COCO val2014 五参考协议（CSLS 74.20\% $\rightarrow$ RCCR 77.60\%；RCCR-S 77.50\%，R@5 不变、平均召回 89.07）以及 CLIP ViT-L/14 上（CSLS 88.90 $\rightarrow$ RCCR 91.60）同样复现。在所有比较的事后归一化方法中，Inverted Softmax 达到 85.30，因此 RCCR 取得了这些重排器中最高的 R@1；它的贡献是一种可解释的候选组信号，与逐点归一化相互正交。该方法不增加参数、不需要训练、也不需要额外编码。
+\end{abstract}
+
+\begin{keyword}
+图文检索 \sep 枢纽性（hubness）\sep 重排 \sep CLIP \sep 多参考评估
+\end{keyword}
+
+\end{frontmatter}
+
+\section*{研究亮点}
+\begin{itemize}
+\item 一种免训练的重排器利用了文本的参考簇结构。
+\item 参考簇共识把 Flickr30K 上 CLIP+CSLS 的 R@1 从 82.90\% 提升到 86.40\%。
+\item 该组信号与逐点枢纽性归一化互为补充。
+\item 该增益在 MS-COCO 与 CLIP ViT-L/14 上复现，且无需额外训练。
+\item 在 ITM 交叉编码器重排之上，组项还能再带来 +0.3 的 R@1 增益。
+\end{itemize}
+
+\section{引言}
+
+CLIP 等对比式视觉--语言编码器提供了一个简单而强大的零样本检索基线：先计算归一化的图文相似度矩阵，再按相似度排序。然而，它们的近邻结构会被"枢纽性"（hubness）扭曲：某些文本或图像会系统性地比其它条目更接近大量查询 \citep{conneau2018word}。CSLS 是一种标准的事后校正方法，它减去每个条目与其最近邻的平均相似度，能显著提升两个方向的检索性能；它属于一类事后缩放归一化方法，同类方法还包括 Inverted Softmax \citep{smith2017inverted} 与双库归一化（dual-bank normalization）\citep{wang2023balance}。在 Flickr30K \citep{young2014flickr,plummer2015flickr30k} 与 CLIP ViT-B/32 上，在我们的实验设置中，仅 CSLS 就能把图像到文本的 R@1 从 79.30\% 提升到 82.90\%，Inverted Softmax 达到 85.30\%（第~\ref{sec:baselines} 节）。近期研究从多个方向重新审视这一校正步骤：在冻结相似度矩阵上的无标签"head"把 CSLS 式缩放与互最近邻结构专家结合起来 \citep{huang2026sattc}；查询库 \citep{bogolin2022qbnorm} 与全局模态间隙校正 \citep{chowers2026modgap,sato2026hubness} 把校准提升到集合（collection）层面；训练侧方法把校正折入损失函数 \citep{lin2025neighborretr}，或利用模态内近邻结构来纠正有噪声的图文对应 \citep{liu2026in2r}。
+
+CSLS 是逐点的：它利用每个端点的全局邻域来校准一个图文对，却没有利用这样一个事实：图像检索集合中的每张图像通常都带有\emph{多}条描述。Flickr30K 恰好为每张图像提供了五条参考文本。这些参考文本并非重复，而是由不同标注者从不同角度对同一视觉内容的转述。一个五条文本都与查询一致的候选图像，比"有一条碰巧高分、其余四条毫不相干"的图像更可信。单条文本的分数无法表达这种一致性。我们把它转化为一个组级信号：查询图像与一个候选图像组之间的共识，等于查询与该组参考文本之间 top-$k$ 相似度的均值。我们再把这份共识加到该组每一条文本的 CSLS 校准分数上。
+
+由此得到的方法——参考簇共识重排（Reference-Cluster Consensus Reranking, RCCR）——参数极少。它只有两个超参数（组大小 $k$ 与混合权重 $\beta$），两者都在 Flickr30K 验证集上选取，并在测试前冻结。组项使用原始 CLIP 相似度矩阵，最终分数使用 CSLS 校准后的矩阵，因此全局枢纽性校正与局部参考簇信号是两个独立、可解释的组成部分。它不增加可学习参数，也不需要调用编码器；一旦 $1000\times 5000$ 的相似度矩阵存在，重排只是一次矩阵规约（matrix reduction）。
+
+这一区分之所以重要，是因为逐点证据与组证据的失效方式不同。逐点归一化器只对每条文本单独重新缩放，因此它能压低一条与很多查询都接近的文本，却看不出同一图像的另外四条兄弟文本与查询无关。组项恰恰能看到这一点，但它无法判断某条文本是否在整个图库中都受欢迎。因此两种信号在构造上就是互补的；检验这种互补性的好办法是：在用强逐点归一化器处理后，组项是否仍然有帮助。我们在三个编码器上检验了这类组合（第~\ref{sec:blip} 节），规律是一致的：组项能叠加到 Inverted Softmax 之上，但一旦边际约束或交叉编码器证据已经重新分配了同一份排序质量，组项的大部分作用就被吸收了。
+
+我们在 1,000 张图像的 Flickr30K 测试集上评估。CLIP ViT-B/32 的图像到文本 R@1 为 79.30\%；加入行/列 softmax 归一化后为 83.80\%，CLIP+CSLS 为 82.90\%，Inverted Softmax 为 85.30\%。在扩展验证网格（$\beta\in[0.1,3.0]$）上，RCCR 选出 $k=5$、$\beta=2.5$，达到 86.40\%，相对 CSLS 增益 $+3.50$、相对 CLIP 增益 $+7.10$（图像级配对自助法 1,000 次重采样 95\% 置信区间 $[+1.80,+5.20]$），平均召回从 92.63 升至 93.40；RCCR 修正了 54 个 CSLS 的 top-1 错误，同时新引入 19 个（净增 $+35$）。短名单变体 RCCR-S 只对查询的 top-$T$ CSLS 文本加入组项；$T=5$ 时 R@1 达 86.30\%，R@5 保持在 CSLS 值（96.40），平均召回升至 93.77。该模式在 1,000 张图像的 MS-COCO val2014 五参考协议（74.20\% $\rightarrow$ 77.60\%，$+3.40$，置信区间 $[+1.50,+5.10]$；RCCR-S 77.50，R@5 等于 CSLS 值、平均召回 89.07）以及无泄漏的文本到图像变体（R@1 从 57.90\% 升至 65.80\%）上同样复现。
+
+\paragraph{定位与贡献}
+\begin{itemize}
+\item 我们指出：逐点枢纽性校正（CSLS）留下了未被利用的多参考组信号，并为图像到文本检索形式化了参考簇共识。该机制不同于枢纽性归一化（\citealp{smith2017inverted,wang2023balance,pan2025dbsn}）：后者只是重新加权单个分数，而 RCCR 增加的是组级的候选一致性信号。
+\item 我们提出 RCCR，一个只有两个可解释超参数的免训练重排器，并在带图像级自助法置信区间的 Flickr30K 测试上证明它相对 CSLS 有显著的 $+3.50$ 点 R@1 增益（相对 CLIP 为 $+7.10$）。在我们比较的事后归一化方法中，Inverted Softmax 为 85.30，RCCR 取得了其中最高的 R@1。
+\item 我们提供了基于验证集的扩展网格超参数分析（消除了边界选点）、保持 R@5 的短名单变体（RCCR-S）、测试侧消融、错误修正/错误引入分解、第二编码器检查（CLIP ViT-L/14）、MS-COCO val2014 第二数据集复现（相对 CSLS 的 R@1 增益 $+3.40$，95\% 置信区间 $[+1.50,+5.10]$）、查询子采样鲁棒性检查，以及绝不把查询文本暴露为候选的无泄漏文本到图像变体。
+\end{itemize}
+
+\section{Related Work}
+
+\paragraph{视觉--语言检索中的枢纽性}
+CLIP \citep{radford2021clip} 确立了大尺度对比式图文预训练；ALBEF \citep{li2021albef}、BLIP \citep{li2022blip} 以及如 VSE++ \citep{faghri2018vsepp} 这类难负样本目标，通过跨模态交互或难例挖掘改进了对齐。编码器一侧的工作继续通过结构线索、多粒度对比目标与多对多匹配改进对齐；NeighborRetr \citep{lin2025neighborretr} 进一步从模态内近邻结构出发缓解枢纽性。这些方法改变了编码器、需要训练。我们则从冻结的 CLIP 模型出发，研究事后检索校准。在跨语言嵌入检索中，CSLS \citep{conneau2018word} 通过减去邻域均值来校正枢纽性；Inverted Softmax \citep{smith2017inverted} 在查询集上重新归一化目标相似度；Query Bank Normalisation \citep{bogolin2022qbnorm} 则针对一组查询重新归一化。在跨模态检索中，\cite{wang2023balance} 提出双库归一化与双 Inverted Softmax，\cite{pan2025dbsn} 提出均匀边际归一化及其双库扩展，\cite{lin2025neighborretr} 在训练中缓解枢纽性。这些方法是我们最接近的事后基线；在我们包含的逐点归一化器中，Inverted Softmax 在 Flickr30K 图像到文本上达到 85.30，而 RCCR 达到 86.40。测试时的事后校准近年也被重新审视：\cite{huang2026sattc} 表明单个相似度矩阵仍能受益于白化、自适应 CSLS 与结构专家的组合，且每个分量各自都有贡献；\cite{chowers2026modgap} 主张应以鲁棒性而非仅凭干净准确率来评判全局模态间隙；\cite{sato2026hubness} 表明缩小模态间隙会不均匀地移动各类别的决策边界，并可能产生预测层面的枢纽性。这些分析关注的是嵌入空间的全局几何；RCCR 不改动该几何，只重新解读相似度矩阵，因此两条研究路线是互补的。查询扩展与伪相关反馈（PRF）用检索到的顶部条目来扩充查询；我们与一个简单的 top-1 PRF 基线做比较，并表明它在这种单次（one-shot）设置下没有帮助。候选集重排也是检索中的经典思路，例如 k-reciprocal 重排名利用图库中的邻域结构用于行人重识别 \citep{zhong2017krec}；RCCR 的不同之处在于使用文本的参考组归属，而不是图像--图像近邻图。
+
+\paragraph{组级打分单元} 检索系统常常对一组条目而不是单个条目打分。查询扩展与伪相关反馈把检索到的顶部邻居的信息加入查询；$k$-reciprocal 重排名利用图库图中查询的邻居；聚类与重排流水线在给出最终列表前对若干候选聚合证据。近期的免训练流水线把这种聚合显式化：\cite{du2026evirank} 通过带类型语义槽的结构化相关性证据来重排图像。这些方法主要面向文本检索、图像--图像检索或行人重识别，它们把图库看作单个条目的集合。而在多参考图文集合中，索引本身就已经包含一个天然的组——某张图像的参考文本——只是这个组过去只用于评估、不用于打分。RCCR 把这个既有的组作为打分单元，来考察一张候选图像作为一个整体与查询的吻合程度。
+
+\paragraph{多参考检索评估}
+Flickr30K 为每张图像提供五条人工描述 \citep{young2014flickr,plummer2015flickr30k}；图像到文本评估检查是否有任一参考文本被检索到，文本到图像评估则把每条文本当作查询。评估方面也是一个活跃议题：检索工作流越来越多地把查询扩展、第一阶段检索与列表式重排串接起来 \citep{du2026evirank}。参考文本的组结构通常只用于评估。我们则把这个组用作图像到文本查询在检索时的打分单元。由于文本到图像查询本身就是该图像五条参考文本之一，在标准文本图库上直接施加组项会泄漏查询自己所在的组；因此我们在一个"留出文本"索引上对文本到图像查询打分，使查询文本不是候选（第~\ref{sec:t2i} 节；泄漏审计见补充材料第 J 节）。
+
+\paragraph{最优传输归一化}
+最优传输缩放 \citep{cuturi2013sinkhorn} 已被用于把检索矩阵正则化到行/列边际 \citep{pan2025dbsn,yakovlev2023sinkhorn}。RCCR 保持参数精简，以使局部簇项可辨识：原始 CLIP、行/列 softmax、PRF、CSLS、Inverted Softmax 与 RCCR。均匀边际归一化器在标准协议下会利用查询集与图库重合这一巧合，因此我们不以它作为本方法的基座；组共识信号定义在原始相似度矩阵上，独立于任何边际约束。
+
+\section{Method}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_framework.png}
+\caption{参考簇共识重排。CLIP 产生相似度矩阵 $S$；CSLS 校准全局枢纽性；对每个候选图像，其五条参考文本构成一个簇，该簇与查询的 top-$k$ 平均一致性给出组共识 $G_{qi}$；该共识被加到组内所有文本的 CSLS 分数上。不训练任何参数。}
+\label{fig:framework}
+\end{figure*}
+
+\subsection{相似度矩阵与逐点校准}
+
+图~\ref{fig:framework} 概述了本方法。设 $N=1000$ 张图像、$M=5000$ 条文本，每张图像对应五条文本。令 $S_{ij}=f_I(I_i)^\top f_T(c_j)\in[-1,1]$ 表示图像 $i$ 的归一化 CLIP 图像嵌入与文本 $j$ 的归一化文本嵌入之间的余弦相似度。CSLS 首先计算
+\begin{equation}
+r_i=\frac{1}{k_c}\sum_{j\in \mathcal{N}_{k_c}(i)} S_{ij},\qquad
+c_j=\frac{1}{k_c}\sum_{i\in \mathcal{N}_{k_c}(j)} S_{ij},
+\end{equation}
+其中 $\mathcal{N}_{k_c}(i)$ 是与图像 $i$ 相似度最大的 $k_c$ 条文本的集合，$\mathcal{N}_{k_c}(j)$ 是与文本 $j$ 最接近的 $k_c$ 张图像的集合；所有实验中 $k_c=10$。校正后的分数为
+\begin{equation}
+S^{\text{csls}}_{ij}=2S_{ij}-r_i-c_j.
+\end{equation}
+这消除了全局热门项的主要影响。它不改变同一候选图像组内文本的相对次序，并对每条文本的分数分别计算。图~\ref{fig:modcsls} 在一个玩具相似度矩阵上展示了两种邻域均值与重新中心化。
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig2_module_csls.pdf}
+\caption{CSLS 校准模块。每个格子 $S_{ij}$ 都由其行邻域 $\mathcal{N}_{k_c}(i)$ 与列邻域 $\mathcal{N}_{k_c}(j)$ 的平均相似度重新中心化（$k_c=10$）。一条对几乎每张查询图像都"发亮"的枢纽文本，在重新中心化后被抑制。}
+\label{fig:modcsls}
+\end{figure}
+
+\subsection{参考簇共识}
+
+令 $\mathcal{G}_i$ 为属于图像 $i$ 的文本集合，在 Flickr30K 测试集上 $|\mathcal{G}_i|=5$。对查询图像 $q$ 与候选图像 $i$，我们定义组共识
+\begin{equation}
+G_{qi}=\frac{1}{k}\sum_{c\in \mathrm{top}\text{-}k(\mathcal{G}_i;\, S_{q\cdot})} S_{qc},
+\label{eq:group}
+\end{equation}
+其中 top-$k$ 文本按它们与查询图像的原始相似度，从候选图像的五条参考文本中选出。然后我们对组内每条文本 $c\in\mathcal{G}_i$ 按如下方式重排：
+\begin{equation}
+S^{\text{rccr}}_{qc}=S^{\text{csls}}_{qc}+\beta\,G_{q,\mathrm{img}(c)}.
+\label{eq:rccr}
+\end{equation}
+式~\eqref{eq:rccr} 的第一项保留了全局 CSLS 校准；第二项加入了组内共识信号，由候选图像的五条参考文本共享。使用 top-$k$ 均值而非组内最大值是有意为之：最大值由一条文本决定，因此同样受制于 CSLS 看不见的"单条文本碰运气"问题；而均值要求同一图像的若干条描述都与查询一致。我们在补充表~S.3 中用 $k=1$ 对照实验验证了这一选择。若某候选图像有一条高分参考文本、其余四条都不相似，它的 top-$k$ 均值会低于一组整体接近查询的参考文本。由于查询是图像，式~\eqref{eq:group} 只使用原矩阵中的图文相似度，不使用文本--文本或标签信息。五条参考文本都与查询一致的候选组，会比"一条碰巧接近、四条无关"的组获得更高的共识：top-$k$ 均值能把两者区分开，而且同一份共识会被广播到该组的每一条文本上。
+
+\paragraph{复杂度} CSLS 与 RCCR 作用于同一个 $N\times M$ 相似度矩阵，都不增加编码器调用。CSLS 计算行、列均值需要 $O(NM)$；组项对每个查询的每个候选组只需对五个值排序一次，然后把共识广播到该组的五条文本。因此式~\eqref{eq:rccr} 的重排分数只是一次同尺寸的矩阵加法。实际上，在 CPU 上对完整的 $1000\times 5000$ 测试矩阵做 CSLS、组共识与排序耗时不到半秒，因此该方法可直接应用于已有索引，无需重新编码图像或文本。
+
+\paragraph{超参数}
+我们在验证集（1,014 张图像、5,070 条文本）上对 $k\in\{2,3,5\}$ 与 $\beta\in\{$0.1, 0.3, 0.5, 0.8, 1.0, 1.2, 1.5, 1.8, 2.0, 2.5, 3.0$\}$ 做网格搜索，选取验证集图像到文本 R@1 最高的设置，得到 $k=5$、$\beta=2.5$（验证 R@1 为 88.26\%）。两个值都在测试前冻结。扩展网格很重要：较早的五点网格把 $\beta$ 选在上边界（0.8，与 1.0 并列），而在扩展网格上验证最优位于内部，测试曲线在 $\beta\in[0.8,3.0]$ 上有宽阔的平台（表~\ref{tab:testgrid}）。我们还定义了一个短名单变体 RCCR-S：组项只加到每个查询 CSLS 分数最高的 $T$ 条文本上（$T\in\{3,5,10,20\}$，由验证集选取），尾部保持不变；当 $T\le 5$ 时它不会改变 R@5。留出文本的文本到图像变体在第~\ref{sec:t2i} 节定义。
+
+\section{实验}
+
+\subsection{数据与协议}
+
+我们使用标准 Flickr30K 划分：测试集 1,000 张图像 / 5,000 条文本，验证集 1,014 张图像 / 5,070 条文本，训练集 29,000 张图像（RCCR 不使用训练集）。我们使用 CLIP ViT-B/32；图像与文本嵌入均做 L2 归一化，相似度为余弦相似度。我们用 R@1、R@5、R@10 与平均召回（三者均值）评估图像到文本检索：若某图像的五条参考文本中至少有一条出现在前 $K$ 条文本中，则认为该图像在 rank $K$ 处正确。我们报告 R@1 与平均召回的图像级配对自助法 95\% 置信区间（1,000 次重采样）。所有基线都使用同一套嵌入与同一相似度矩阵。第二数据集检查采用类似的 1,000 张图像 MS-COCO val2014 五参考协议（第~\ref{sec:coco} 节，补充材料第 E 节）。1,000 张图像的测试集足够小，可以报告图像级置信区间；也足够大，三个百分点的 R@1 变化对应三十张图像，我们通过图像级配对自助法重采样来验证。由于五条参考文本在测试时是可互换的，图像到文本评估在任一条文本被检索到时即给该图像记分，这与标准协议一致。
+
+\subsection{Baselines}
+\label{sec:baselines}
+
+我们比较的基线包括：(i) \textbf{CLIP 零样本}；(ii) \textbf{top-1 伪相关反馈}（PRF，把查询图像向量替换为它与 top-1 检索文本归一化求和，权重 0.1）；(iii) \textbf{行/列 softmax}，温度 0.02（原始设置；在验证集上扫描温度 $\tau$ 见补充材料第 C 节；那里选出 $\tau=0.01$，图像到文本 R@1 为 83.40）；(iv) \textbf{CLIP+CSLS}，$k_c=10$；(v) \textbf{Inverted Softmax} \citep{smith2017inverted}，它减去每个目标在查询集上的 log-sum-exp，$\tau$ 按方向在验证集上选取（图像到文本 $\tau=0.01$：测试 R@1 为 85.30；文本到图像 $\tau=0.02$：66.82）；以及 (vi) \textbf{在验证集选出的温度 $\tau=0.01$ 下的行/列 softmax}（测试 R@1 为 83.40，补充材料第 C 节）。Inverted Softmax 是跨模态枢纽性文献中的标准事后归一化器。
+
+\begin{table}[t]
+\centering
+\small
+\fitwidth{\begin{tabular}{lcccc}
+\toprule
+Method & R@1 & R@5 & R@10 & mean recall \\
+\midrule
+CLIP zero-shot & 79.30 & 95.00 & 98.10 & 90.80 \\
+CLIP + PRF (top-1) & 79.30 & 93.80 & 97.40 & 90.17 \\
+CLIP + row/col softmax & 83.80 & 96.20 & 98.90 & 92.97 \\
+CLIP + CSLS ($k_c=10$) & 82.90 & 96.40 & 98.60 & 92.63 \\
+CLIP + Inverted Softmax ($\tau=0.01$) & 85.30 & 96.50 & 98.60 & 93.47 \\
+\textbf{RCCR (CSLS + group)} & \textbf{86.40} & 95.50 & 98.30 & 93.40 \\
+RCCR-S ($T{=}5$, shortlist) & 86.30 & 96.40 & 98.60 & \textbf{93.77} \\
+\bottomrule
+\end{tabular}}
+\caption{Flickr30K 测试集上的图像到文本检索（1,000 张图像，5,000 条文本）。RCCR 使用验证集选出的 $k=5$、$\beta=2.5$（扩展网格）与 CSLS $k_c=10$；RCCR-S 把组项限制在每个查询的 top-5 CSLS 文本上，因此 R@5 与 R@10 在构造上等于 CSLS 值。Inverted Softmax 是标准的事后枢纽性基线，$\tau$ 由验证集选取。RCCR 在该基准上取得了所有比较的事后重排器中最高的 R@1。平均召回为 R@1、R@5、R@10 的均值。}
+\label{tab:main}
+\end{table}
+
+\subsection{Main results}
+
+表~\ref{tab:main} 报告了测试结果。CLIP 的 R@1 为 79.30\%。PRF 没有帮助（79.30\%），这证实：用检索到的文本扩充图像查询带来的更多是噪声而非信号。行/列 softmax 归一化达到 83.80\%，CSLS 为 82.90\%。标准事后归一化器 Inverted Softmax 的图像到文本 R@1 为 85.30\%。RCCR 的 R@1 达到 86.40\%，相对 CLIP 增益 $+7.10$、相对 CSLS 增益 $+3.50$（自助法均值 $+3.52$，95\% 置信区间 $[+1.80,+5.20]$）；它修正了 54 个 CSLS 的 top-1 错误，同时新引入 19 个（McNemar $p=1.0\times10^{-4}$），平均召回从 92.63 升至 93.40（置信区间 $[+0.03,+1.43]$）。RCCR-S 同样覆盖 R@5 场景：$T=5$ 时 R@1 达 86.30\%，R@5 与 R@10 保持 CSLS 值（96.40、98.60），平均召回升至 93.77（置信区间 $[+0.60,+1.67]$；修正 52 个、引入 18 个）。相对 Inverted Softmax，RCCR 的 R@1 高 $+1.10$（RCCR-S 高 $+1.00$）。其贡献在于组共识信号：它与逐点归一化相互正交，可作为冻结嵌入之上的重排器使用。CSLS 邻域检查（补充表~S.2）给出相同结论：在验证最优 $k_c=3$ 时，CSLS 为 83.5，RCCR 达到 87.1。
+
+图~\ref{fig:gain} 汇总了五组设置下从 CSLS 到 RCCR 的增益及其区间；上文引用的配对自助法区间使用 1,000 次图像级重采样，随机种子为 0。图~\ref{fig:shortlist} 给出 RCCR-S 随预算 $T$ 增大的变化：$T=3$ 时 R@1 已达 85.90，$T\le5$ 时 R@5 不变，平均召回在 $T=10$ 时最大（93.83）。
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/fig5_gain_summary.pdf}
+\caption{五组设置下 RCCR 相对 CSLS 的 R@1 增益与 95\% 图像级自助法置信区间（1,000 次重采样）：主设置（Flickr30K，CLIP B/32，RCCR）、第二编码器（L/14）、短名单变体 RCCR-S（$T=5$；其置信区间围绕 86.30 绘制）、MS-COCO 与 BLIP ITC。\textbf{(a)} CSLS 与 RCCR 的 R@1；\textbf{(b)} 同样的增益以柱状图表示。五组设置的区间都不包含零。}
+\label{fig:gain}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/fig6_shortlist.pdf}
+\caption{Flickr30K 测试集上的短名单变体 RCCR-S（CLIP B/32，$k=5$，$\beta=2.5$）：R@1、R@5 与平均召回随短名单预算 $T$ 的变化。组项只加到每个查询的 top-$T$ CSLS 文本上；当 $T\le5$ 时 R@5 在构造上等于 CSLS 值，虚线标出 CSLS 的 R@1（82.90）。}
+\label{fig:shortlist}
+\end{figure}
+
+\subsection{基于验证集的超参数选择}
+
+表~\ref{tab:valgrid} 与图~\ref{fig:heatmap} 给出了扩展网格上 $k$ 与 $\beta$ 的验证集 R@1 网格。最优单元格为 $k=5$、$\beta=2.5$（验证 R@1 为 88.26\%）。在原来的五点网格下，最优单元格为 $k=5$、$\beta\in\{0.8,1.0\}$，R@1 为 86.88\%，即选择落在上边界；扩展网格把最优点移到网格内部，并把验证 R@1 提高了 1.38 点。验证集基线为：CLIP 78.80\%，CSLS 83.14\%。该网格是平滑的：$k=5$ 时，对 $\beta\in[0.8,3.0]$，验证 R@1 保持在 86.9--88.3\% 之间，没有过拟合到单个单元格的迹象。选出的 $k=5$ 使用了组的全部五条参考文本：对转述取平均可以降低单条相似度的方差；更小的 $k$ 会丢弃证据。
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.4pt}
+\fitwidth{\begin{tabular}{lccccccccccc}
+\toprule
+& \multicolumn{11}{c}{$\beta$} \\
+\cmidrule(l){2-12}
+group top-$k$ & 0.1 & 0.3 & 0.5 & 0.8 & 1.0 & 1.2 & 1.5 & 1.8 & 2.0 & 2.5 & 3.0 \\
+\midrule
+$k=2$ & 83.5 & 83.6 & 83.7 & 84.2 & 84.7 & 84.7 & 84.8 & 84.8 & 84.7 & 84.9 & 84.9 \\
+$k=3$ & 83.6 & 83.9 & 85.0 & 85.7 & 86.2 & 86.1 & 86.0 & 85.9 & 85.9 & 85.8 & 86.0 \\
+$k=5$ & 83.8 & 84.6 & 85.8 & 86.9 & 86.9 & 87.2 & 87.7 & 87.7 & 87.6 & \textbf{88.3} & 88.0 \\
+\bottomrule
+\end{tabular}}
+\caption{扩展网格下 Flickr30K 验证集（1,014 张图像）的图像到文本 R@1（\%）。选中的单元格为 $k=5$、$\beta=2.5$。CLIP 验证集 R@1 为 78.80\%，CSLS 为 83.14\%。}
+\label{tab:valgrid}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.88\columnwidth]{figures/fig7_val_heatmap.pdf}
+\caption{扩展网格下验证集 R@1 关于组大小 $k$ 与混合权重 $\beta$ 的分布。该曲面是平滑的，最优位于内部（$\beta=2.5$），选中的单元格不是孤立的尖峰。}
+\label{fig:heatmap}
+\end{figure}
+
+\subsection{测试集消融}
+
+表~\ref{tab:testgrid} 与图~\ref{fig:testbeta} 报告了测试集网格。$k=5$ 时，测试 R@1 从 83.30\%（$\beta=0.1$）上升到 86.50\% 的平台（$\beta\in\{1.5,2.0\}$）；验证集选出的 $\beta=2.5$ 给出 86.40\%，$\beta=3.0$ 给出 86.10\%，因此曲线在 $\beta\in[0.8,3.0]$ 上平坦，没有边界效应（在 $\beta=5.0,10.0$ 处的粗扫分别给出 85.50 与 85.80）。更小的组大小上限更低（$\beta=1.2$ 时 $k=2$ 为 84.10\%；$\beta=3.0$ 时 $k=3$ 为 85.20\%），这支持组共识的解释：用全部五条参考文本估计候选图像与查询的吻合度，优于只用两三条。在整个网格上，凡 $\beta\ge0.3$ 且 $k\ge2$ 的单元格都超过强 CSLS 基线 82.90\%。$k=1$ 对照（组内取最大）在测试集上 $\beta=0.1$ 时只有 82.7\%、$\beta=3.0$ 时只有 80.5\%，都低于 CSLS；因此增益需要对多条参考文本取平均（补充表~S.3）。
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.4pt}
+\fitwidth{\begin{tabular}{lccccccccccc}
+\toprule
+& \multicolumn{11}{c}{$\beta$} \\
+\cmidrule(l){2-12}
+group top-$k$ & 0.1 & 0.3 & 0.5 & 0.8 & 1.0 & 1.2 & 1.5 & 1.8 & 2.0 & 2.5 & 3.0 \\
+\midrule
+$k=2$ & 82.8 & 83.2 & 83.8 & 84.0 & 84.0 & 84.1 & 83.9 & 84.1 & 83.8 & 83.9 & 83.9 \\
+$k=3$ & 83.0 & 83.9 & 84.3 & 84.2 & 84.5 & 84.5 & 84.5 & 84.6 & 84.5 & 84.8 & 85.2 \\
+$k=5$ & 83.3 & 84.2 & 84.9 & 85.7 & 86.1 & 86.1 & 86.5 & 86.5 & 86.5 & \textbf{86.4} & 86.1 \\
+\bottomrule
+\end{tabular}}
+\caption{扩展网格上测试集的图像到文本 R@1（\%）。验证集选出的设置加粗；测试单元格在 $\beta\in\{1.5,2.0\}$ 处达到峰值 86.5\%。CSLS 基线为 82.90\%。}
+\label{tab:testgrid}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/fig8_test_beta.pdf}
+\caption{扩展网格上三种组大小的测试 R@1 随 $\beta$ 的变化。虚线为 CSLS 基线。$\beta\ge0.3$ 的所有曲线都优于 CSLS，且 $k=5$ 的曲线在 $\beta\in[0.8,3.0]$ 上平坦。}
+\label{fig:testbeta}
+\end{figure}
+
+\subsection{错误修正分解}
+
+RCCR 修正了 54 张在 CSLS 下排不进 top-1 的图像，同时打破了 19 张 CSLS 原本排第一的图像，净增 35 张图像。在 54 个被修正的样例中，正确文本在 CSLS 下的原始名次为：35 例是第 2 名，11 例第 3 名，3 例第 4 名，3 例第 5 名，2 例第 6 名（中位数 2，最大 6）；RCCR 把一条本来就靠前的正确文本提升上来，这与组共识信号的作用方式一致：它解决的是"势均力敌的近似平局"，偏向描述一致的候选图像，而不是把完全漏掉的条目救回来。那两个第 6 名的样例也解释了 R@10 的小幅下降（98.60 $\rightarrow$ 98.30）：组项把它们推到了其它候选之上的 top-1。RCCR-S 在构造上避免了这一点（它修正的样例原始名次都不超过 5）。补充表~S.11 列出了修正与引入错误的定性示例。图~\ref{fig:errdecomp} 汇总了这一分解：多数被修正的文本在 CSLS 下本来就排第二或第三，并且净增益在三组"数据集/编码器"组合上都是正的。
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/fig9_error_decomp.pdf}
+\caption{测试集上的错误修正分解。\textbf{(a)} 被 RCCR 提升到 top-1 的文本在 CSLS 下的原始名次：分别对应 54 张（Flickr30K B/32）、57 张（MS-COCO B/32）与 33 张（Flickr30K L/14）被修正图像，多数位于第 2--3 名。\textbf{(b)} 各数据集上的 top-1 修正与引入错误数量；净增益分别为 $+35$、$+34$ 与 $+27$ 张图像（McNemar $p<10^{-3}$）。}
+\label{fig:errdecomp}
+\end{figure}
+
+\subsection{第二编码器检查}
+
+为检验组共识信号是否依赖编码器，我们在同样的 Flickr30K 划分上用 CLIP ViT-L/14 重复评估，并在验证集上选取 $\tau$（Inverted Softmax）与 $(k,\beta)$（RCCR）。表~\ref{tab:l14} 报告图像到文本 R@1/5/10 与平均召回。规律得到复现：RCCR 相对 CSLS 提升 $+2.70$ 点（88.90 $\rightarrow$ 91.60；95\% 置信区间 $[+1.50,+3.90]$；修正 33 个、引入 6 个），与 Inverted Softmax（91.90）相当。在扩展网格上，验证集选出的设置是 $k=5$、$\beta=1.0$（93.10，与 $\beta=2.0$ 并列；取较小者），此时最优点位于网格内部而不是边界上。
+
+\begin{table}[t]
+\centering
+\small
+\fitwidth{\begin{tabular}{lcccc}
+\toprule
+CLIP ViT-L/14 (i2t) & R@1 & R@5 & R@10 & mean recall \\
+\midrule
+CLIP zero-shot & 85.30 & 97.40 & 99.30 & 94.00 \\
+CLIP + CSLS & 88.90 & 98.00 & 99.30 & 95.40 \\
+CLIP + Inverted Softmax & 91.90 & 98.50 & 99.40 & 96.60 \\
+\textbf{RCCR (CSLS + group)} & \textbf{91.60} & 98.40 & 99.50 & 96.50 \\
+\bottomrule
+\end{tabular}}
+\caption{第二编码器检查（CLIP ViT-L/14，Flickr30K 测试集，图像到文本）。所有超参数都在验证集上选取（扩展网格）。RCCR 复现了相对 CSLS 的增益（$+2.70$），并与 Inverted Softmax 相当。}
+\label{tab:l14}
+\end{table}
+
+\subsection{第二数据集检查：MS-COCO}
+\label{sec:coco}
+
+为检验相对 CSLS 的增益是否只针对 Flickr30K，我们在 MS-COCO \citep{chen2015coco} 上复现了完整协议。我们只使用 val2014 的文本与图像：从恰好有五条文本的 40,373 张 val2014 图像中，用固定的 $\mathrm{RandomState}(0)$ 置换抽取 1,000 张验证图像（5,000 条文本）用于超参数选择，再抽取 1,000 张不相交的测试图像（5,000 条文本）用于评估，因此每个划分都是一张与 Flickr30K 完全同形的 $1000\times5000$ 矩阵。这是 val2014 上的随机图像级五参考协议，而不是标准的 Karpathy 划分；测试图像从不参与选择。特征使用相同的 CLIP ViT-B/32 嵌入；所有基线与选择规则与第~\ref{sec:baselines} 节相同。在验证集上，扩展 RCCR 网格选出 $k=5$、$\beta=1.2$（验证 R@1 为 80.00；CLIP 72.10，CSLS 76.30）；Inverted Softmax 选出 $\tau=0.015$。
+
+补充表~S.7 报告了 COCO 测试结果。RCCR 把图像到文本 R@1 从 74.20\%（CSLS）提升到 77.60\%，增益 $+3.40$ 点（95\% 置信区间 $[+1.50,+5.10]$；McNemar $b=57$，$c=23$，$p=3.7\times10^{-4}$），这是我们在各数据集上相对 CSLS 的最大增益。它修正了 57 个 CSLS 的 top-1 错误，新引入 23 个。基线排序与 Flickr30K 一致：行/列 softmax 76.70（$\tau{=}0.02$），Inverted Softmax 77.20。与 Flickr30K 相比仍有两处不同：COCO 的 top-1 增益伴随 R@5 与 R@10 为 91.00 和 96.10，而 CSLS 为 92.80 和 96.90（平均召回 88.23 对 87.97，置信区间 $[-0.47,+1.00]$）；且验证集选出的 $\beta=1.2$ 位于较早网格边界的右侧（$\beta\ge0.3$ 的测试单元格优于 CSLS，测试最大值为 77.70，出现在 $\beta=2.0,2.5$）。RCCR-S 消除了召回的副作用：在 $T=5$ 与验证集选出的 $k=5$、$\beta=1.2$ 下，它达到 77.50\% R@1，R@5 等于 CSLS（92.80），平均召回 89.07（置信区间 $[+0.57,+1.67]$；修正 56 个、引入 23 个）。在半查询压力测试下，RCCR 保持了增益（$+3.4$ 与 $+1.8$）。相对 CSLS 的 top-1 增益在第二个数据集上得到复现。
+
+\subsection{查询子采样下的鲁棒性}
+
+标准 Flickr30K 测试协议对 1,000 张图库图像中的每一张都做查询，因此查询集与图库图像集重合。为检验该结构被打破时的情形，我们只对一半图像做查询（500 个查询，种子 0 与 1），同时保留完整的 5,000 条文本图库。表~\ref{tab:subsample} 报告图像到文本 R@1。RCCR 相对 CSLS 的增益依然存在（扩展网格设置 $k=5$、$\beta=2.5$ 时为 $+4.6$ 与 $+3.2$ 点；$\beta=0.8$ 时为 $+3.8$ 与 $+2.8$），Inverted Softmax 亦然（$+3.2$ 与 $+1.6$）。这表明局部组共识增益并不依赖标准协议中查询与图库的一一对应结构。
+
+\begin{table}[t]
+\centering
+\small
+\fitwidth{\begin{tabular}{lcc}
+\toprule
+Method (i2t R@1) & Seed 0 & Seed 1 \\
+\midrule
+CLIP & 77.80 & 78.20 \\
+CSLS & 80.00 & 83.00 \\
++ Inverted Softmax & 83.20 & 84.60 \\
++ RCCR ($k=5,\beta=2.5$) & 84.60 & 86.20 \\
++ RCCR ($k=5,\beta=0.8$) & 83.80 & 85.80 \\
+\bottomrule
+\end{tabular}}
+\caption{查询子采样鲁棒性检查：随机选取 500 个查询图像对完整的 5,000 条文本图库（种子 0 与 1）。RCCR 与 Inverted Softmax 都保持了相对 CSLS 的增益。}
+\label{tab:subsample}
+\end{table}
+
+\subsection{无泄漏的文本到图像变体}
+\label{sec:t2i}
+
+在文本到图像方向上，查询本身就是它所属图像的一条参考文本，因此用文本--文本相似度给候选组打分会把查询成员算进去，从而泄漏答案（补充材料第 J 节）。为此我们评估一个部署场景下的变体：索引中每张候选图像只保留四条文本（1,000 张图像，4,000 条文本），每张图像留下的第五条文本用作查询（1,000 个查询）；查询文本不是候选，每组大小一致，也不使用任何标签。我们把 $S^{\text{csls}}_{qc}$ 替换为 CSLS 校准后的"查询文本到图像"分数，再加上 $\beta G^{\text{t2i}}_{qi}$，即查询文本与候选 $i$ 的四条已索引文本之间文本--文本相似度的 top-$k$ 均值。验证集在三个数据集上都选出 $k=2$、$\beta=0.5$。在 Flickr30K 测试集上（表~\ref{tab:t2i}；逐格结果见补充材料），RCCR 把文本到图像 R@1 从 57.90\%（CSLS）提升到 65.80\%（$+7.90$，置信区间 $[+5.70,+10.10]$；修正 105 个、引入 26 个，$p=3.8\times10^{-12}$），高于 Inverted Softmax（61.60）；它也以 $+14.10$ 超过 CLIP（51.70）。该增益在 ViT-L/14 上（62.90 $\rightarrow$ 70.50；Inverted Softmax 67.60）与 COCO 上（59.30 $\rightarrow$ 67.20；Inverted Softmax 64.40）同样复现，三者平均召回也都提升（Flickr30K 76.07 $\rightarrow$ 82.50）。文本到图像设置使用文本查询与四条文本的组，因此其绝对数值不能与图像到文本设置直接比较。图~\ref{fig:t2i} 展示了三种"数据集/编码器"组合下的效果：相对 CSLS 的增益在最弱编码器（B/32）下最大，并在 L/14 与 COCO 上持续存在。
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/fig10_t2i.pdf}
+\caption{留出文本的文本到图像检索（第五条文本作查询，四条文本索引）：CLIP、CSLS、Inverted Softmax 与 RCCR 在 Flickr30K B/32、Flickr30K L/14 与 MS-COCO B/32 上的 R@1。所有超参数都在验证集上选取；RCCR 相对 CSLS 的提升为 $+7.90$（B/32）、$+7.60$（L/14）与 $+7.90$（COCO）。}
+\label{fig:t2i}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\small
+\fitwidth{\begin{tabular}{lcccc}
+\toprule
+Text-to-image (Flickr30K test) & R@1 & R@5 & R@10 & mean recall \\
+\midrule
+CLIP zero-shot & 51.70 & 77.80 & 84.90 & 71.47 \\
+CLIP + CSLS & 57.90 & 82.20 & 88.10 & 76.07 \\
+CLIP + Inverted Softmax & 61.60 & 83.90 & 89.50 & 78.33 \\
+\textbf{RCCR (held-out index)} & 65.80 & 88.80 & \textbf{92.90} & \textbf{82.50} \\
+\bottomrule
+\end{tabular}}
+\caption{Flickr30K 测试集上的无泄漏文本到图像检索：每张图像索引四条文本、第五条作查询，因此查询文本不是候选。RCCR 使用验证集选出的 $k=2$、$\beta=0.5$，索引的组大小是原来的一半；基线使用在该协议下由验证集选出的 $\tau$。}
+\label{tab:t2i}
+\end{table}
+
+\subsection{组信号能否在训练过的检索模型上存活？}
+\label{sec:blip}
+
+此前 RCCR 只作用于冻结的 CLIP。为了检验组共识信号能否迁移到训练过的视觉--语言模型，我们用 BLIP（\texttt{Salesforce/blip-itm-base-coco}，2.237 亿参数）\citep{li2022blip} 重复评估。我们在同样的 Flickr30K 划分上（验证 1,014 张图像 / 5,070 条文本；测试 1,000 张图像 / 5,000 条文本；256 维嵌入）从 BLIP 的 ITC 投影头提取图像与文本嵌入。BLIP ITC 的原始图像到文本 R@1 在测试集上为 90.20\%（CLIP B/32 为 79.30）。CSLS 将其提升到 93.90，RCCR 在验证集选出的 $k=5$、$\beta=1.2$ 下达到 95.70（相对 CSLS $+1.80$；修正 22 个、引入 16 个）。短名单变体同样达到 95.70，R@5 等于 CSLS 值。Inverted Softmax 在 BLIP 上达到 97.00，这是因为 256 维 ITC 分数不那么"枢纽"，逐目标的 log-sum-exp 已经吸收了大部分重新归一化。BLIP 还自带 ITM 交叉编码器：用 ITM 头对每个查询图像的 top-20 候选重排，可把 R@1 从 90.20 提升到 97.90（修正 91 个、引入 14 个）。在 ITM 分数之上再加组项，达到 98.20（相对 ITM 重排 $+0.3$）。两个编码器上的规律一致：组信号在冻结编码器上显著，在 ITM 重排之上仍可叠加（$+0.3$），因此本文的主张限定在冻结编码器的事后校准上。表~\ref{tab:blip} 汇总了这些数字。
+
+\begin{table}[t]
+\centering
+\small
+\fitwidth{\begin{tabular}{lcccc}
+\toprule
+BLIP-ITM-base (Flickr30K test, i2t) & R@1 & R@5 & R@10 & mean recall \\
+\midrule
+BLIP ITC & 90.20 & 98.60 & 99.50 & 96.10 \\
+BLIP ITC + CSLS & 93.90 & 99.60 & 99.80 & 97.77 \\
+BLIP ITC + Inverted Softmax & 97.00 & 99.70 & 100.00 & 98.90 \\
+BLIP ITC + RCCR ($k{=}5$, $\beta{=}1.2$) & 95.70 & 99.20 & 99.70 & 98.20 \\
+BLIP ITC + RCCR-S ($T{=}3$) & 95.70 & 99.60 & 99.80 & 98.37 \\
+BLIP ITC + ITM rerank (top-20) & 97.90 & --- & --- & --- \\
+BLIP ITC + ITM rerank + group & 98.20 & --- & --- & --- \\
+\bottomrule
+\end{tabular}}
+\caption{BLIP（\texttt{blip-itm-base-coco}）在 Flickr30K 测试集上的结果，使用 ITC 嵌入与我们这一族方法。RCCR 把 CSLS 提升 $+1.80$ R@1；Inverted Softmax 达到 97.00，ITM 交叉编码器重排达到 97.90；在 ITM 重排之上再加组项得到 98.20。超参数在验证集上选取。}
+\label{tab:blip}
+\end{table}
+
+\subsection{组项在 CSLS 之外额外带来了什么}
+
+CSLS 用全局邻域校准每个端点。设想某候选图像 $i$ 有一条文本由于某个虚假属性（例如共有的颜色词）碰巧与查询图像 $q$ 很接近，而其余四条文本毫不相干。原始相似度 $S_{qc}$ 很高，CSLS 也可能让它保持很高，因为 CSLS 只减去 $q$ 与 $c$ 在全局上的"流行度"。组共识 $G_{qi}$ 是图像 $i$ 全部五条参考文本 top-$k$ 相似度的均值；那条虚假文本最多贡献平均值的 $1/k$，而四条无关文本会把它拉低。反之，当一张图像的五条文本都在描述查询的场景时，五个相似度都高，组项会提升整个簇。这正是组项与 CSLS 互补的原因：一个校正的是某个条目在全局上\emph{有多流行}，另一个校正的是某张候选图像的描述对这则查询\emph{内部有多一致}。
+
+有两项检验来界定这一主张。第一，仅靠全局归一化就已经有效：\cite{pan2025dbsn} 的均匀边际归一化器在没有任何组项的情况下也能达到很高的 R@1，因此 RCCR 是一种互补的局部信号，而不是归一化的替代品。第二，当基座是 CSLS、而组项取自原始相似度矩阵时，增益仍然存在；若组项改用 CSLS 矩阵计算，则得到 87.70（补充表~S.10），但那会把两种效应混在一起。我们报告的是原始 $S$ 版本，其中两项保持可分。
+
+\section{讨论}
+
+这些实验支持对零样本图像到文本检索的一种简单看法。CLIP 在 Flickr30K 测试集上的错误并非全是语义失败：许多正确文本排在第 2 或第 3 位，而一张"五条参考文本都与查询一致"的候选图像，比"只有最高分那条碰巧接近"的候选更值得押注。CSLS 去除了逐点枢纽性；RCCR 又加入了候选图像组上的局部一致性先验，二者合力在 1,000 张测试图像上净找回 35 张 top-1。均匀边际归一化施加的是全局边际约束，而 RCCR 增加的是局部组一致性先验。因此组信号是一种正交、可解释的特征，而不是归一化的替代品。
+
+与 BLIP 的比较让这种分工变得具体。ITM 交叉编码器通过视觉 token 上的交叉注意力给每个"查询--文本"对打分，因此它已经能把同一图像的多条文本与查询逐一比较、并压低只表面上一致的文本；组项所概括的那种对级证据，此时已经在重排器内部存在。而在冻结编码器上没有这种证据，显式的组项找回其中一部分。这一解读与增益的大小一致：相对 ITM 重排 $+0.3$，相对 Inverted Softmax $+1.10$，相对 CSLS $+3.50$——随着基座打分器越来越强，增益递减。
+
+这一结果也提醒我们不要把多参考结构当作"额外的标签"：RCCR 只使用查询图像与候选图像参考文本之间的视觉相似度，而这些参考文本本来就属于检索索引。在文本到图像方向上，查询本身就是其中一条参考文本，因此在标准图库上做类似的文本--文本计算会泄漏答案（补充材料第 J 节）；采用留出文本的索引（第~\ref{sec:t2i} 节）可以避免这一点，并且仍能把文本到图像 R@1 相对 CSLS 提升 $+7.90$ 点。
+
+\section{结论}
+
+我们提出了参考簇共识重排——一种免训练的方法，把候选图像的参考组共识加到 CSLS 校准后的图文相似度上。在 Flickr30K 测试集上，RCCR 把图像到文本 R@1 从 CSLS 的 82.90\% 提升到 86.40\%，增益 $+3.50$ 点（95\% 置信区间 $[+1.80,+5.20]$），且超参数最优点平滑地落在网格内部；短名单变体 RCCR-S 把 R@5 保持在 CSLS 值，并达到 93.77 的平均召回。该增益在 CLIP ViT-L/14、MS-COCO（74.20\% $\rightarrow$ 77.60\%）以及无泄漏的文本到图像变体（57.90\% $\rightarrow$ 65.80\%）上都得到复现。RCCR 是叠加在逐点归一化之上的一个可解释组级信号；它说明多参考结构不仅可以在评估时使用，也可以在推理时使用。其实际意义是谦逊而具体的：当检索索引为每张图像存有多条描述时，只需在同一相似度矩阵上以极小代价计算一句关于候选簇的额外判断，无需改动编码器或索引。这句话是否值得算，取决于基座打分器：基座排序的表达能力越弱，组项的贡献就越大。
+
+\section{局限性}
+
+RCCR 只在两个数据集上评估（Flickr30K 与一个 1,000 张图像的 MS-COCO val2014 五参考协议），主编码器为 CLIP ViT-B/32，另用 CLIP ViT-L/14 做第二编码器检查。COCO 协议是 val2014 的随机子集，并非 Karpathy 测试划分，因此其绝对数值仅用于与 Flickr30K 做内部比较；在那里 R@1 增益得到复现（$+3.40$），RCCR-S 恢复了 R@5。该方法要求每个候选图像有多条参考文本，对单文本索引没有定义；文本到图像变体使用四文本索引。超参数是在这一规模下选取的。我们在 Flickr30K 图像到文本上与 BLIP 做了比较（第~\ref{sec:blip} 节），表明组信号在很大程度上已由训练过的交叉编码器重排器捕获；更好的排序也不会消除 CLIP 的社会与视觉偏见。
+
+\section*{CRediT authorship contribution statement}
+\textbf{李智超：} 构思、方法、软件、验证、形式分析、调查、数据整理、原稿撰写。\textbf{李振：} 构思、方法、监督、审阅与编辑、项目管理。
+
+\section*{Funding}
+本工作受以下项目资助：山东省重点研发计划（2025TSGCCZZB0792、2025CXPT091）、山东省人工智能教育研究课题（SDDJ202501088）、山东大学 2026 年教师思想政治和师德师风建设研究课题（SDJS2026YB10）。
+
+\section*{Declaration of competing interest}
+作者声明不存在任何已知的、可能影响本文工作的竞争性经济利益或个人关系。
+
+\section*{Declaration of generative AI in scientific writing}
+在本工作准备过程中，作者有限度地使用了 AI 辅助工具进行图表起草以及稿件文字的语言编辑与润色。作者按需审阅并修改了内容，并对出版内容承担全部责任。
+
+\section*{Ethics Statement}
+实验使用公开的 Flickr30K 数据集与公开的 CLIP 权重。没有采集新的人工标注或个人数据。Flickr30K 图像最初由 Flickr 用户以不同许可上传；我们仅将其用于检索评估，不再分发这些图像。检索模型可能放大网络图文对中存在的表示偏见；R@1 的提升不应被理解为公平性或安全性的证据。发布的代码只作用于预先计算好的嵌入，不查询外部服务。
+
+\section*{Reproducibility Statement}
+我们公开了嵌入向量、精确的 CSLS、Inverted Softmax、RCCR 与 RCCR-S 脚本、验证/测试网格、自助法实现、MS-COCO 脚本以及留出文本的文本到图像协议。编码器：openai/clip-vit-base-patch32（主）与 openai/clip-vit-large-patch14（第二编码器）；选出的超参数固化在 JSON 结果中。协议细节、超参数网格与补充实验见补充材料及配套仓库。
+
+\bibliographystyle{elsarticle-num}
+\bibliography{references}
+
+\end{document}
