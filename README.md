@@ -15,7 +15,7 @@ scores. It adds no parameters, no training and no extra encodings.
 
 | Path | What it is |
 |---|---|
-| `paper_ivc_main.tex` / `paper_ivc_main.pdf` | Main paper (Elsevier `elsarticle`, single-column preprint), 26 pp. with references (21 references, 12 numbered equations); 4 tables, 8 figures (framework, one module diagram, six experiment figures); ~5.2k words of main text (within the IVC 4500-7500 word limit). |
+| `paper_ivc_main.tex` / `paper_ivc_main.pdf` | Main paper (Elsevier `elsarticle`, single-column preprint), 26 pp. with references (21 references, 13 numbered equations); 4 tables, 8 figures (framework, one module diagram, six experiment figures); ~5.2k words of main text (within the IVC 4500-7500 word limit). |
 | `paper_ivc_supp.tex` / `paper_ivc_supp.pdf` | Supplementary material - the 12-page appendix moved out of the main paper: implementation details, dataset/protocol details, full hyperparameter grids, additional results, MS-COCO replication, ablations, error analysis and qualitative examples, reproducibility checklist, extended limitations, and the leakage audit for the text-to-image direction. Section labels A-J, tables S.1-S.11. |
 | `figures/` | Main-paper figures: `fig1_framework.png` (Fig. 1, 3840x2160, TPAMI tensor-style overview drawn with the jens-sci-figure/xsimple pipeline; isometric heat-map slabs, 1-D embedding strips, small R@1 inset; the Query-images block embeds a real photograph from the Flickr30K test split, filename `180209719.jpg`, CC-licensed Flickr image), and vector PDFs drawn with matplotlib in a flat style: `fig2_module_csls.pdf` (module diagram, Fig. 2), `fig5_gain_summary.pdf`, `fig6_shortlist.pdf`, `fig7_val_heatmap.pdf`, `fig8_test_beta.pdf`, `fig9_error_decomp.pdf`, `fig10_t2i.pdf` (file names keep their original numbering; in the paper they appear as Figs. 3-8); and appendix figures (`app_*.pdf`). |
 | `code/` | The exact P14 scripts used to produce every number in the paper and appendix (see `code/README.md`). |
@@ -23,7 +23,7 @@ scores. It adds no parameters, no training and no extra encodings.
 | `highlights.txt` | The five IVC highlights. |
 | `cover_letter_IVC.docx` / `cover_letter_IVC.pdf` | Cover letter (1 page), SDU template layout. |
 | `abstract_IVC.docx` | Abstract file for the Editorial Manager upload step (title, author list, abstract text). |
-| `paper_zh_main.tex` / `paper_zh_main.pdf` | Chinese (中文) full-text version of the main paper, 27 pp. (编译方式: `xelatex paper_zh_main.tex && bibtex paper_zh_main && xelatex ×2`, 需 ctex 宏包). 同一内容、同一实验数字，仅供阅读/评审参考；投稿用英文版。 |
+| `paper_zh_main.tex` / `paper_zh_main.pdf` | Chinese (中文) full-text version of the main paper, 28 pp. (编译方式: `xelatex paper_zh_main.tex && bibtex paper_zh_main && xelatex ×2`, 需 ctex 宏包). 同一内容、同一实验数字，仅供阅读/评审参考；投稿用英文版。 |
 
 ## Headline numbers (Flickr30K test, CLIP ViT-B/32, image-to-text)
 

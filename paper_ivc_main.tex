@@ -195,11 +195,16 @@ Table~\ref{tab:main} reports the test results. CLIP reaches 79.30\% R@1. PRF doe
 
 Figure~\ref{fig:gain} collects the CSLS-to-RCCR gains of all five settings with their intervals; the paired bootstrap intervals quoted above use 1,000 image-level resamples with seed 0. For each resample $b=1,\dots,B$ with $B=1000$, we draw image indices $i^{*}_{b}$ with replacement and recompute the paired R@1 difference; the 95\% percentile interval is
 \begin{equation}
-\mathrm{CI}_{95}=\big[\Delta^{*}_{(0.025)},\ \Delta^{*}_{(0.975)}\big],\qquad
 \Delta^{(b)}=\frac{1}{N}\sum_{i=1}^{N}\Big(\mathbf{1}[\text{RCCR correct on }i^{*}_{b}]-\mathbf{1}[\text{CSLS correct on }i^{*}_{b}]\Big),
 \label{eq:bootstrap}
 \end{equation}
-where $\Delta^{*}_{(p)}$ denotes the $p$-quantile of the $B$ resampled differences. Figure~\ref{fig:shortlist} traces RCCR-S as the budget $T$ grows: R@1 already reaches 85.90 at $T=3$, R@5 is untouched for $T\le5$, and mean recall is maximized at $T=10$ (93.83).
+is the paired R@1 difference on resample $b$. The interval is taken as the empirical quantiles of the $B$ resampled differences:
+\begin{equation}
+\mathrm{CI}_{95}=\big[\Delta^{*}_{(0.025)},\ \Delta^{*}_{(0.975)}\big],
+\label{eq:bootstrap-ci}
+\end{equation}
+where $\Delta^{*}_{(p)}$ denotes the $p$-quantile of $\{\Delta^{(b)}\}_{b=1}^{B}$.
+Figure~\ref{fig:shortlist} traces RCCR-S as the budget $T$ grows: R@1 already reaches 85.90 at $T=3$, R@5 is untouched for $T\le5$, and mean recall is maximized at $T=10$ (93.83).
 
 \begin{figure}[t]
 \centering

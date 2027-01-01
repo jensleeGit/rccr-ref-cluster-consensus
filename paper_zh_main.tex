@@ -200,11 +200,15 @@ RCCR-S ($T{=}5$, shortlist) & 86.30 & 96.40 & 98.60 & \textbf{93.77} \\
 
 图~\ref{fig:gain} 汇总了五组设置下从 CSLS 到 RCCR 的增益及其区间；上文引用的配对自助法区间使用 1,000 次图像级重采样，随机种子为 0。对每次重采样 $b=1,\dots,B$（$B=1000$），有放回地抽取图像索引 $i^{*}_{b}$ 并重算配对 R@1 差值；95\% 百分位区间为
 \begin{equation}
-\mathrm{CI}_{95}=\big[\Delta^{*}_{(0.025)},\ \Delta^{*}_{(0.975)}\big],\qquad
 \Delta^{(b)}=\frac{1}{N}\sum_{i=1}^{N}\Big(\mathbf{1}[\text{RCCR correct on }i^{*}_{b}]-\mathbf{1}[\text{CSLS correct on }i^{*}_{b}]\Big),
 \label{eq:bootstrap}
 \end{equation}
-其中 $\Delta^{*}_{(p)}$ 表示 $B$ 个重采样差值的 $p$ 分位数。图~\ref{fig:shortlist} 给出 RCCR-S 随预算 $T$ 增大的变化：$T=3$ 时 R@1 已达 85.90，$T\le5$ 时 R@5 不变，平均召回在 $T=10$ 时最大（93.83）。
+即第 $b$ 次重采样上的配对 R@1 差值。区间取 $B$ 个重采样差值的经验分位数：
+\begin{equation}
+\mathrm{CI}_{95}=\big[\Delta^{*}_{(0.025)},\ \Delta^{*}_{(0.975)}\big],
+\label{eq:bootstrap-ci}
+\end{equation}
+其中 $\Delta^{*}_{(p)}$ 表示 $\{\Delta^{(b)}\}_{b=1}^{B}$ 的 $p$ 分位数。图~\ref{fig:shortlist} 给出 RCCR-S 随预算 $T$ 增大的变化：$T=3$ 时 R@1 已达 85.90，$T\le5$ 时 R@5 不变，平均召回在 $T=10$ 时最大（93.83）。
 
 \begin{figure}[t]
 \centering
